@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WearLab Viewer</title>
+<style>
+:root{--bg:#f6f7f9;--panel:#fff;--ink:#1b2430;--mute:#677386;--line:#dfe3e8;--accent:#2f7fd1;--ok:#2e9e5b;--warn:#c98a0b;--err:#d64545;--info:#5b7da3;
+--c1:#2f7fd1;--c2:#d64545;--c3:#7b4fd1;--c4:#c98a0b;--c5:#2e9e5b;--grid:#eceff3}
+@media(prefers-color-scheme:dark){:root{--bg:#10151b;--panel:#171e26;--ink:#e6eaee;--mute:#93a0b0;--line:#2a3541;--accent:#5aa2ee;--ok:#4ac183;--warn:#e3b341;--err:#ef6b6b;--info:#7da0c8;
+--c1:#5aa2ee;--c2:#ef6b6b;--c3:#a98af0;--c4:#e3b341;--c5:#4ac183;--grid:#212b36}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 system-ui,Segoe UI,sans-serif}
+header{display:flex;align-items:center;gap:16px;padding:10px 20px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header h1{font-size:16px;margin:0}header a{color:var(--accent);text-decoration:none;cursor:pointer}header .sp{flex:1}header small{color:var(--mute)}
+main{max-width:1180px;margin:0 auto;padding:18px 20px 60px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}.card b{font-size:22px;display:block}.card span{color:var(--mute);font-size:12px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px}
+h2{font-size:15px;margin:0 0 10px}h3{font-size:13px;margin:14px 0 6px;color:var(--mute);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:13px}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--mute);font-weight:600;font-size:12px}tr.click{cursor:pointer}tr.click:hover{background:var(--grid)}
+.scroll{overflow-x:auto}.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;border:1px solid var(--line)}
+.e{color:var(--err);border-color:var(--err)}.w{color:var(--warn);border-color:var(--warn)}.i{color:var(--info);border-color:var(--info)}.ok{color:var(--ok);border-color:var(--ok)}
+.bar{display:inline-block;width:46px;height:8px;background:var(--grid);border-radius:4px;overflow:hidden;vertical-align:middle;margin-right:4px}.bar i{display:block;height:100%;background:var(--ok)}
+.issue{border-left:4px solid var(--info);padding:6px 10px;margin:6px 0;background:var(--grid);border-radius:0 6px 6px 0}
+.issue.error{border-color:var(--err)}.issue.warn{border-color:var(--warn)}.issue small{color:var(--mute);display:block}
+.chart{position:relative;margin:2px 0}.chart label{font-size:12px;color:var(--mute);display:flex;gap:10px}.chart canvas{width:100%;height:120px;display:block;cursor:crosshair}
+.legend i{display:inline-block;width:10px;height:3px;margin-right:4px;vertical-align:middle}
+.tip{position:fixed;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px;display:none;z-index:9;box-shadow:0 2px 8px #0003}
+.kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}.kv div{background:var(--grid);border-radius:6px;padding:6px 10px}.kv b{display:block}.kv span{font-size:12px;color:var(--mute)}
+.muted{color:var(--mute)}.nav{display:flex;gap:6px;margin-bottom:12px}
+button{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 10px;cursor:pointer}
+</style>
+</head>
+<body>
+<header><h1>WearLab Viewer</h1><a onclick="location.hash='#/'">Overview</a><span class="sp"></span><small id="meta"></small></header>
+<main id="app">Loading...</main>
+<div class="tip" id="tip"></div>
+<script>
+"use strict";
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const api = async p => { const r = await fetch(p); const j = await r.json(); if (!r.ok) throw new Error(j.error || r.status); return j; };
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmtDur = s => s >= 3600 ? (s / 3600).toFixed(1) + " h" : s >= 60 ? (s / 60).toFixed(1) + " min" : Math.round(s) + " s";
+const fmtDate = ns => { const d = new Date(ns / 1e6); return d.toISOString().slice(0, 16).replace("T", " ") + " UTC"; };
+const pct = v => v == null ? "-" : v.toFixed(0) + "%";
+const bar = v => `<span class="bar"><i style="width:${v == null ? 0 : Math.min(100, v)}%"></i></span>${pct(v)}`;
+
+// ------------------------------------------------------------------ router
+addEventListener("hashchange", route);
+async function route() {
+  const h = location.hash.replace(/^#\/?/, "");
+  try { h.startsWith("s/") ? await sessionPage(decodeURIComponent(h.slice(2))) : await overview(); }
+  catch (e) { $("#app").innerHTML = `<div class="panel"><b>Could not load.</b> ${esc(e.message)}</div>`; }
+}
+
+// ------------------------------------------------------------------ overview
+async function overview() {
+  const o = await api("/api/overview");
+  const t = o.totals;
+  $("#meta").textContent = `feature set ${t.feature_set} - ${t.window_s}s windows`;
+  const rows = o.sessions.map(s => `<tr class="click" onclick="location.hash='#/s/${encodeURIComponent(s.id)}'">
+    <td>${fmtDate(s.start_utc_ns)}</td><td>${esc(s.id)}<div class="muted" style="font-size:12px;white-space:normal;max-width:360px">${esc(s.top_issue || "")}</div></td><td>${fmtDur(s.duration_s)}</td>
+    <td><span class="badge ${s.status === "COMPLETED" ? "ok" : "e"}">${esc(s.status)}</span>${s.study ? ' <span class="badge i">study</span>' : ""}</td>
+    <td>${s.errors ? `<span class="badge e">${s.errors} err</span> ` : ""}${s.warnings ? `<span class="badge w">${s.warnings} warn</span>` : ""}${!s.errors && !s.warnings ? '<span class="badge ok">clean</span>' : ""}</td>
+    <td>${bar(s.yields.motion)}</td><td>${bar(s.yields.PPG)}</td><td>${bar(s.yields.HRV)}</td><td>${bar(s.yields.EDA)}</td>
+    <td>${s.battery ? s.battery.start + "&rarr;" + s.battery.end + "%" : "-"}</td></tr>`).join("");
+  $("#app").innerHTML = `
+    <div class="cards">
+      <div class="card"><b>${t.sessions}</b><span>sessions</span></div>
+      <div class="card"><b>${t.hours.toFixed(1)} h</b><span>recorded</span></div>
+      <div class="card"><b style="color:var(${t.with_errors ? "--err" : "--ok"})">${t.with_errors}</b><span>sessions with errors</span></div>
+      <div class="card"><b>${Math.round(o.sessions.reduce((a, s) => a + (s.yields.HRV || 0), 0) / Math.max(1, o.sessions.length))}%</b><span>mean HRV-usable windows</span></div>
+    </div>
+    <div class="panel"><h2>Sessions</h2><div class="scroll"><table>
+      <tr><th>Start</th><th>Session</th><th>Length</th><th>Status</th><th>Quality</th><th>Motion</th><th>PPG</th><th>HRV</th><th>EDA</th><th>Battery</th></tr>${rows}</table></div>
+      <p class="muted">Bars = share of ${t.window_s}-second windows usable for that modality. Click a session for charts and findings.</p></div>`;
+}
+
+// ------------------------------------------------------------------ session
+const PHASE_COL = {REST: "#7a8ba3", STROOP: "#e08a2c", CPT: "#9a5fd6", EMA: "#2aa6a0"};
+const CHARTS = [
+  {title: "Acceleration magnitude (m/s2)", stream: "ACC", series: [{col: "mag", name: "|a|", c: "--c1", valid: 0}]},
+  {title: "Heart rate (bpm, valid only)", stream: "HR_IBI", series: [{col: "hr", name: "HR", c: "--c2", valid: 1}]},
+  {title: "Beat interval (ms, valid only)", stream: "HR_IBI", series: [{col: "ibi_ms", name: "IBI", c: "--c4", valid: 1}]},
+  {title: "EDA skin conductance (uS, valid only)", stream: "EDA", series: [{col: "skin_conductance_uS", name: "EDA", c: "--c3", valid: 1}]},
+  {title: "PPG green (a.u., valid only; scale clipped to the 0.5-99.5 percentile)", stream: "PPG", robust: true, series: [{col: "green", name: "green", c: "--c5", valid: 1}]},
+  {title: "Skin temperature (C)", stream: "SKIN_TEMP_OD", alt: "SKIN_TEMP", series: [{col: "object_c", name: "skin", c: "--c2", valid: 1}, {col: "ambient_c", name: "ambient", c: "--c1", valid: 0}]},
+  {title: "Battery (%) and battery temperature (C)", stream: "SYSTEM", series: [{col: "battery_pct", name: "battery", c: "--c5", valid: 0}, {col: "battery_temp_c", name: "temp", c: "--c4", valid: 0}]},
+];
+let view, session, charts = [];
+
+async function sessionPage(sid) {
+  session = await api("/api/session/" + encodeURIComponent(sid));
+  const q = session.qc, w = session.windows;
+  const tmax = Math.max(...w.map(x => x.t_end_s), q.duration_s);
+  const t0 = Math.min(...w.map(x => x.t_start_s), 0);
+  view = {t0, t1: tmax, full: [t0, tmax]};
+  $("#meta").textContent = sid;
+  const issues = q.issues.length ? q.issues.map(i => `<div class="issue ${i.severity}"><b>${esc(i.message)}</b>${i.action ? `<small>What to do: ${esc(i.action)}</small>` : ""}</div>`).join("")
+    : '<div class="issue" style="border-color:var(--ok)"><b>No problems detected.</b></div>';
+  const hrows = q.health.map(h => `<tr><td>${h.stream}</td><td>${h.samples}</td><td>${h.observed_hz} / ${h.nominal_hz == null ? "-" : (+h.nominal_hz).toFixed(2)}</td>
+    <td>${h.missing_pct == null ? "-" : h.missing_pct + "%"}</td><td>${h.max_gap_s ?? "-"}</td><td>${h.valid_pct == null ? "-" : h.valid_pct + "%"}</td>
+    <td class="muted">${Object.entries(h.status || {}).map(([k, v]) => k + ":" + v).join("  ")}</td></tr>`).join("");
+  const study = Object.keys(session.study).length ? studyPanel(session.study) : "";
+  $("#app").innerHTML = `
+    <div class="nav"><button onclick="location.hash='#/'">&larr; Overview</button><button onclick="resetView()">Reset zoom</button></div>
+    <div class="panel"><h2>${esc(sid)} <span class="badge ${q.status === "COMPLETED" ? "ok" : "e"}">${esc(q.status)}</span></h2>
+      <div class="kv"><div><b>${fmtDate(session.start_utc_ns)}</b><span>start</span></div><div><b>${fmtDur(q.duration_s)}</b><span>length</span></div>
+      ${Object.entries(q.yields).map(([k, v]) => `<div><b>${v.toFixed(0)}%</b><span>${k} usable windows</span></div>`).join("")}
+      ${q.battery ? `<div><b>${q.battery.start}&rarr;${q.battery.end}%</b><span>battery, ${q.battery.temp_c.toFixed(1)} C avg</span></div>` : ""}</div></div>
+    <div class="panel"><h2>Findings</h2>${issues}</div>
+    <div class="panel"><h2>Signals</h2><p class="muted">Wheel = zoom, drag = pan, double-click = reset. Coloured bands are study phases; vertical lines are markers.</p>
+      <div id="charts"></div><div class="chart"><label>Usable per window (green = usable)</label><canvas id="qstrip" style="height:92px"></canvas></div></div>
+    ${study}
+    <div class="panel"><h2>Stream health</h2><div class="scroll"><table><tr><th>Stream</th><th>Samples</th><th>Hz obs / nominal</th><th>Missing</th><th>Longest gap s</th><th>Valid</th><th>Device status codes</th></tr>${hrows}</table></div></div>
+    <div class="panel"><h2>Window features</h2><div class="scroll">${winTable(w)}</div></div>`;
+  buildCharts();
+}
+
+function studyPanel(s) {
+  const f = (k, d = 0) => s[k] == null ? "-" : (+s[k]).toFixed(d);
+  const ema = Object.keys(s).filter(k => k.startsWith("ema_delta_")).map(k => `<div><b>${f(k) > 0 ? "+" : ""}${f(k)}</b><span>${k.slice(10)} (post - pre)</span></div>`).join("");
+  return `<div class="panel"><h2>Attention study</h2><div class="kv">
+    <div><b>${f("stroop_accuracy", 2)}</b><span>Stroop accuracy (${f("stroop_trials")} trials)</span></div>
+    <div><b>${f("stroop_interference_ms")} ms</b><span>Stroop interference (incong. - cong. RT)</span></div>
+    <div><b>${f("cpt_hits")}/${f("cpt_targets")}</b><span>CPT hits / targets</span></div>
+    <div><b>${f("cpt_omissions")} / ${f("cpt_commissions")}</b><span>CPT omissions / commissions</span></div>
+    <div><b>${f("cpt_rt_mean_ms")} ms</b><span>CPT RT mean (sd ${f("cpt_rt_sd_ms")})</span></div>
+    <div><b>${f("cpt_dprime", 2)}</b><span>CPT d'</span></div>${ema}</div></div>`;
+}
+
+function winTable(w) {
+  const cols = ["t_start_s", "phase", "on_body", "acc_dyn_sd", "ppg_sqi", "pulse_rate_bpm", "hr_device_median_bpm", "hr_mean_bpm", "rmssd_ms", "sdnn_ms", "scl_median_uS", "scr_count", "skin_temp_mean_c", "usable_ppg", "usable_hrv", "usable_eda"];
+  const cell = v => v == null ? "" : typeof v === "number" ? (Math.abs(v) >= 100 ? v.toFixed(0) : v.toFixed(2)) : typeof v === "boolean" ? (v ? "yes" : "no") : esc(v);
+  return `<table><tr>${cols.map(c => `<th>${c}</th>`).join("")}</tr>${w.map(r => `<tr>${cols.map(c => `<td>${cell(r[c])}</td>`).join("")}</tr>`).join("")}</table>`;
+}
+
+// ------------------------------------------------------------------ charts
+function resetView() { view.t0 = view.full[0]; view.t1 = view.full[1]; redrawAll(true); }
+function buildCharts() {
+  charts = [];
+  const host = $("#charts"); host.innerHTML = "";
+  for (const spec of CHARTS) {
+    const stream = session.streams.includes(spec.stream) ? spec.stream : (spec.alt && session.streams.includes(spec.alt) ? spec.alt : null);
+    if (!stream) continue;
+    const el = document.createElement("div"); el.className = "chart";
+    el.innerHTML = `<label><span>${esc(spec.title)}</span><span class="legend">${spec.series.map(s => `<span><i style="background:var(${s.c})"></i>${s.name}</span>`).join(" ")}</span></label><canvas></canvas>`;
+    host.appendChild(el);
+    const ch = {spec, stream, canvas: $("canvas", el), data: spec.series.map(() => ({t: [], v: []}))};
+    wire(ch); charts.push(ch);
+  }
+  wireStrip();
+  redrawAll(true);
+}
+let fetchTimer = null;
+function redrawAll(fetchNow) {
+  charts.forEach(draw); drawStrip();
+  clearTimeout(fetchTimer);
+  fetchTimer = setTimeout(() => charts.forEach(loadSeries), fetchNow ? 0 : 220);
+}
+async function loadSeries(ch) {
+  const sid = encodeURIComponent(session.id), span = view.t1 - view.t0, pad = span * 0.1;
+  await Promise.all(ch.spec.series.map(async (s, i) => {
+    const r = await api(`/api/series/${sid}/${ch.stream}/${s.col}?valid=${s.valid}&t0=${view.t0 - pad}&t1=${view.t1 + pad}&max=1600`);
+    ch.data[i] = r;
+  }));
+  draw(ch);
+}
+function setup(canvas) {
+  const dpr = devicePixelRatio || 1, r = canvas.getBoundingClientRect();
+  if (canvas.width !== Math.round(r.width * dpr)) { canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr); }
+  const g = canvas.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, r.width, r.height);
+  return {g, w: r.width, h: r.height};
+}
+const L = 46, R = 8, T = 6, B = 16;
+function bands(g, w, h) {
+  const x = t => L + (t - view.t0) / (view.t1 - view.t0) * (w - L - R);
+  for (const p of session.phases) {
+    const a = x(p.start_s), b = x(p.stop_s);
+    if (b < L || a > w - R) continue;
+    g.fillStyle = (PHASE_COL[p.type] || "#888") + "26"; g.fillRect(Math.max(a, L), T, Math.min(b, w - R) - Math.max(a, L), h - T - B);
+  }
+  g.strokeStyle = css("--warn"); g.lineWidth = 1;
+  for (const m of session.markers) { const xm = x(m); if (xm >= L && xm <= w - R) { g.beginPath(); g.moveTo(xm, T); g.lineTo(xm, h - B); g.stroke(); } }
+  return x;
+}
+function draw(ch) {
+  const {g, w, h} = setup(ch.canvas), x = bands(g, w, h);
+  let lo = Infinity, hi = -Infinity;
+  ch.data.forEach(d => d.t.forEach((t, i) => { const v = d.v[i]; if (v != null && t >= view.t0 && t <= view.t1) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }));
+  if (ch.spec.robust && isFinite(lo)) {   // one motion spike must not flatten the pulse waveform
+    const vals = []; ch.data.forEach(d => d.t.forEach((t, i) => { const v = d.v[i]; if (v != null && t >= view.t0 && t <= view.t1) vals.push(v); }));
+    vals.sort((a, b) => a - b); if (vals.length > 20) { lo = vals[Math.floor(vals.length * 0.005)]; hi = vals[Math.floor(vals.length * 0.995)]; }
+  }
+  ch.range = [lo, hi];
+  g.strokeStyle = css("--grid"); g.fillStyle = css("--mute"); g.font = "11px system-ui"; g.lineWidth = 1;
+  for (let i = 0; i <= 4; i++) { const yy = T + i * (h - T - B) / 4; g.beginPath(); g.moveTo(L, yy); g.lineTo(w - R, yy); g.stroke(); }
+  const ticks = 6, step = (view.t1 - view.t0) / ticks;
+  for (let i = 0; i <= ticks; i++) { const t = view.t0 + i * step; g.fillText(t.toFixed(step < 10 ? 1 : 0) + "s", x(t) - 10, h - 3); }
+  if (!isFinite(lo)) { g.fillStyle = css("--mute"); g.fillText("no valid samples in this range", L + 10, h / 2); return; }
+  if (hi - lo < 1e-9) { lo -= 1; hi += 1; }
+  const y = v => T + (1 - (v - lo) / (hi - lo)) * (h - T - B);
+  g.fillText(hi.toPrecision(4), 2, T + 10); g.fillText(lo.toPrecision(4), 2, h - B);
+  ch.spec.series.forEach((s, k) => {
+    const d = ch.data[k]; g.strokeStyle = css(s.c); g.lineWidth = 1.4; g.beginPath(); let pen = false;
+    for (let i = 0; i < d.t.length; i++) {
+      let v = d.v[i]; if (v == null) { pen = false; continue; }
+      if (ch.spec.robust) v = Math.min(hi, Math.max(lo, v));
+      if (i > 0 && d.gap && d.t[i] - d.t[i - 1] > d.gap) pen = false;   // never draw a line across missing data
+      const px = x(d.t[i]), py = y(v);
+      if (!pen) { g.moveTo(px, py); pen = true; } else g.lineTo(px, py);
+    }
+    g.stroke();
+  });
+  ch.x = x;
+}
+function wire(ch) {
+  const c = ch.canvas, tip = $("#tip");
+  c.addEventListener("wheel", e => {
+    e.preventDefault();
+    const r = c.getBoundingClientRect(), f = (e.clientX - r.left - L) / (r.width - L - R), span = view.t1 - view.t0;
+    const ns = Math.min(view.full[1] - view.full[0], Math.max(0.5, span * (e.deltaY > 0 ? 1.25 : 0.8)));
+    let a = view.t0 + (span - ns) * Math.min(1, Math.max(0, f));
+    a = Math.max(view.full[0], Math.min(a, view.full[1] - ns)); view.t0 = a; view.t1 = a + ns; redrawAll(false);
+  }, {passive: false});
+  let drag = null;
+  c.addEventListener("mousedown", e => drag = {x: e.clientX, t0: view.t0, t1: view.t1});
+  addEventListener("mouseup", () => drag = null);
+  c.addEventListener("dblclick", resetView);
+  c.addEventListener("mousemove", e => {
+    const r = c.getBoundingClientRect(), span = view.t1 - view.t0;
+    if (drag) {
+      const dt = -(e.clientX - drag.x) / (r.width - L - R) * span;
+      const a = Math.max(view.full[0], Math.min(drag.t0 + dt, view.full[1] - span)); view.t0 = a; view.t1 = a + span; redrawAll(false); return;
+    }
+    const t = view.t0 + (e.clientX - r.left - L) / (r.width - L - R) * span;
+    const lines = [`t = ${t.toFixed(2)} s`];
+    ch.spec.series.forEach((s, k) => { const d = ch.data[k]; let b = -1, bd = 1e9;
+      for (let i = 0; i < d.t.length; i++) { const dd = Math.abs(d.t[i] - t); if (dd < bd && d.v[i] != null) { bd = dd; b = i; } }
+      if (b >= 0 && bd < span / 40) lines.push(`${s.name}: ${(+d.v[b]).toPrecision(5)}`); });
+    const ph = session.phases.find(p => t >= p.start_s && t < p.stop_s); if (ph) lines.push("phase: " + ph.phase);
+    tip.innerHTML = lines.map(esc).join("<br>"); tip.style.display = "block"; tip.style.left = e.clientX + 14 + "px"; tip.style.top = e.clientY + 10 + "px";
+  });
+  c.addEventListener("mouseleave", () => tip.style.display = "none");
+}
+function wireStrip() {}
+function drawStrip() {
+  const cv = $("#qstrip"); if (!cv) return;
+  const {g, w, h} = setup(cv), x = bands(g, w, h);
+  const mods = [["usable_motion", "motion"], ["usable_ppg", "PPG"], ["usable_hrv", "HRV"], ["usable_eda", "EDA"]];
+  g.font = "11px system-ui";
+  mods.forEach(([k, name], i) => {
+    const yy = T + i * 20; g.fillStyle = css("--mute"); g.fillText(name, 2, yy + 12);
+    for (const r of session.windows) {
+      const a = x(r.t_start_s), b = x(r.t_end_s); if (b < L || a > w - R) continue;
+      g.fillStyle = r[k] ? css("--ok") : css("--err"); g.fillRect(Math.max(a, L), yy, Math.max(1, Math.min(b, w - R) - Math.max(a, L) - 1), 14);
+    }
+  });
+}
+addEventListener("resize", () => session && charts.length && redrawAll(false));
+route();
+</script>
+</body>
+</html>

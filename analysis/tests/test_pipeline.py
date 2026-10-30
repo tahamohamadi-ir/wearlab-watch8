@@ -109,3 +109,28 @@ class PipelineTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OldSchemaTests(unittest.TestCase):
+    def test_v02_columns_are_normalised_in_silver_but_bronze_stays_raw(self):
+        tmp = Path(tempfile.mkdtemp())
+        d = make_session(tmp)
+        eda = pd.read_csv(d / "eda.csv").rename(columns={"skin_conductance_uS": "skin_conductance"})
+        eda.to_csv(d / "eda.csv", index=False)
+        hr = pd.read_csv(d / "hr_ibi.csv").rename(columns={"ibi_ms": "ibi_last", "ibi_status": "ibi_status_last", "ibi_n": "ibi_count"}).drop(columns=["ibi_index"])
+        hr.to_csv(d / "hr_ibi.csv", index=False)
+        g = pipeline.run([str(d)], tmp / "out", window_s=30.0, verify=False)
+        self.assertTrue(g.iloc[0].usable_eda)                      # old name understood
+        self.assertGreater(g.iloc[0].hrv_n_beats, 20)             # old IBI column understood
+        bronze = pd.read_parquet(next((tmp / "out" / "bronze").rglob("EDA.parquet")))
+        self.assertIn("skin_conductance", bronze.columns)          # raw layer untouched
+        self.assertNotIn("skin_conductance_uS", bronze.columns)
+
+
+class ExpandTests(unittest.TestCase):
+    def test_folder_of_sessions_expands_and_ignores_other_folders(self):
+        root = Path(tempfile.mkdtemp())
+        make_session(root)
+        (root / "not_a_session").mkdir()
+        self.assertEqual([Path(p).name for p in pipeline.expand([str(root)])], ["T001_20261010_000000_TEST_001"])
+        self.assertEqual(len(pipeline.expand([str(root / "T001_20261010_000000_TEST_001")])), 1)

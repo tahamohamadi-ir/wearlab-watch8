@@ -111,6 +111,21 @@ Per session: `manifest.json` (status, per-stream counts/checksums/gaps), `metada
 
 On-change sensors (off-body, steps): the first row of each window is the *current state*, timestamped when that state began (possibly before the window) - forward-fill it.
 
+## WearLab Viewer (local dashboard)
+
+```
+cd analysis
+.iewer.ps1 <folder of sessions> -Tz 3.5        # runs the pipeline, opens http://127.0.0.1:8765
+# or: python -m wearlab.pipeline <sessions> --out data ; python -m wearlab.dashboard data --open
+```
+
+Read-only, no dependencies, bound to loopback only (the data are health and location recordings; nothing leaves the PC).
+
+- **Overview:** every session with status, quality (errors / warnings / clean), usable-window bars per modality (motion, PPG, HRV, EDA), battery and the single most important finding.
+- **Session:** automatic **Findings** (what is wrong, the numbers, and what to do - e.g. "HR/EDA/PPG stalled 27 times; display was off 94 % of the time -> use Keep screen on", charger, off-wrist, gaps, low valid-status share, motion, battery, clock jumps, dropped samples, integrity), a per-stream health table (observed vs nominal rate, missing %, longest gap, device status codes), and synchronized zoom/pan charts (acceleration, HR, IBI, EDA, PPG, skin temperature, battery) with study-phase bands, markers and a per-window usable strip. Lines are never drawn across missing data; peaks survive decimation; zoom re-reads the signal at full resolution.
+- **Attention study:** Stroop / CPT / EMA summary tiles on the session page.
+- Run on the 10 real sessions recorded so far it reproduces every problem found by hand during development: the dropped PPG bursts (001), the CPU-suspend ACC loss (002), screen-off tracker stalls (007, 008), a session on the charger (005).
+
 ## Attention study (Phase 10 software)
 
 `Home -> Attention study` runs, on the watch itself and inside a normal recording session: EMA (8 items, 0-10) -> 2 min rest -> **Stroop** (3 min) -> rest -> **CPT** (3 min) -> rest -> EMA. Running the tasks on the same device as the sensors means every stimulus, answer and phase boundary is stamped on the same monotonic clock - no cross-device synchronization error to estimate.
@@ -128,7 +143,7 @@ pip install -r analysis/requirements.txt
 cd analysis
 python -m wearlab.pipeline <session_dir> [<session_dir> ...] --out data --tz 3.5   # bronze + silver + gold
 python -m wearlab.report data                                                       # data/report.html
-python -m unittest discover -s tests                                                # 25 tests, synthetic signals with known answers
+python -m unittest discover -s tests                                                # 44 tests: synthetic signals with known answers, QC rules, dashboard API
 ```
 
 | Layer | Content |

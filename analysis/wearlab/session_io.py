@@ -17,6 +17,23 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
+# Recording-format history (Bronze keeps each session exactly as written; Silver normalises):
+#   v0.2: EDA "skin_conductance"; HR_IBI kept only the LAST beat of each second (ibi_last/ibi_status_last/ibi_count)
+#   v0.4+: EDA "skin_conductance_uS"; HR_IBI one row per beat (ibi_ms/ibi_status/ibi_index/ibi_n)
+RENAMES = {
+    "EDA": {"skin_conductance": "skin_conductance_uS"},
+    "HR_IBI": {"ibi_last": "ibi_ms", "ibi_status_last": "ibi_status", "ibi_count": "ibi_n"},
+}
+
+
+def normalize(name: str, df: pd.DataFrame) -> pd.DataFrame:
+    d = df.rename(columns=RENAMES.get(name, {}))
+    if name == "HR_IBI" and "ibi_index" not in d:
+        d["ibi_index"] = 0  # old format: at most one (the last) beat per second; HRV from it is incomplete
+        d.attrs["ibi_complete"] = False
+    return d
+
+
 @dataclass
 class Session:
     path: Path

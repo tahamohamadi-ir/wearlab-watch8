@@ -21,7 +21,7 @@ import pandas as pd
 
 from . import FEATURE_SET, PIPELINE_VERSION, features as F
 from .quality import THRESHOLDS, usable_flags
-from .session_io import Session, load_session
+from .session_io import Session, load_session, normalize
 from .study import add_labels
 from .validity import RULES_VERSION, ibi_valid_mask, valid_mask
 
@@ -38,6 +38,10 @@ def to_bronze(s: Session, out_root: Path) -> Path:
     d.mkdir(parents=True, exist_ok=True)
     for name, df in s.streams.items():
         df.to_parquet(d / f"{name}.parquet", index=False)  # values untouched (ADR-001)
+    # provenance travels with the data: the dashboard and any later audit need these without the original session folder
+    for extra in ("manifest.json", "metadata.json", "events.jsonl", "task_events.csv"):
+        if (s.path / extra).exists():
+            (d / extra).write_bytes((s.path / extra).read_bytes())
     (d / "_bronze.json").write_text(json.dumps({
         "session_id": s.id, "pipeline_version": PIPELINE_VERSION, "verified_against_manifest": not s.problems,
         "problems": s.problems, "source_sha256": {k: v.get("sha256") for k, v in s.manifest["streams"].items()},
@@ -57,7 +61,7 @@ def build_silver(s: Session, out_root: Path, window_s: float, tz_h: float, th: d
     sd.mkdir(parents=True, exist_ok=True)
     S: dict[str, pd.DataFrame] = {}
     for name, df in s.streams.items():
-        d = df.copy()
+        d = normalize(name, df).copy()
         d["t_s"] = s.t(d)
         d["valid"] = valid_mask(name, d).to_numpy() if len(d) else np.array([], bool)
         if name == "HR_IBI" and len(d):
@@ -273,6 +277,17 @@ def run(session_dirs: list[str], out: Path, window_s: float = 30.0, tz_h: float 
     return g
 
 
+def expand(paths: list[str]) -> list[str]:
+    """A path may be one session folder or a folder of sessions (e.g. the `received` folder pulled from the phone)."""
+    out = []
+    for p in map(Path, paths):
+        if (p / "manifest.json").exists():
+            out.append(str(p))
+        else:
+            out += [str(c) for c in sorted(p.iterdir()) if c.is_dir() and (c / "manifest.json").exists()]
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("sessions", nargs="+")
@@ -281,7 +296,10 @@ def main(argv=None):
     ap.add_argument("--tz", type=float, default=0.0, help="local UTC offset in hours for local_hour (e.g. 3.5)")
     ap.add_argument("--baseline", default=None, help="reuse a frozen baseline.json instead of fitting one")
     a = ap.parse_args(argv)
-    g = run(a.sessions, Path(a.out), a.window, a.tz, baseline_path=a.baseline)
+    sessions = expand(a.sessions)
+    if not sessions:
+        sys.exit("no session folders (with manifest.json) found")
+    g = run(sessions, Path(a.out), a.window, a.tz, baseline_path=a.baseline)
     print(f"gold rows: {len(g)}  -> {Path(a.out) / 'gold'}")
 
 
