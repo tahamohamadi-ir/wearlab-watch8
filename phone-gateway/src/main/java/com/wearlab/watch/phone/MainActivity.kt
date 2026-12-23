@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(b); enableEdgeToEdge(); Repo.init(this)
         setContent { val s by Repo.settings.collectAsState(); val d by Repo.data.collectAsState(); AppTheme(s) { Root(s, d) } }
     }
-    override fun onStart() { super.onStart(); Repo.refresh(this) }
+    override fun onStart() { super.onStart(); Repo.forgetPull(); Repo.refresh(this) }
 }
 
 private val DAY_PAGES = setOf("today", "sleep", "activity")
@@ -81,7 +81,7 @@ fun Root(s: Settings, full: Data?, start: String = "today", startDay: Int = -1) 
     BackHandler(page != "today" || dayMs != 0L) { if (page != "today") page = "today" else dayMs = 0L }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { it?.let { u -> ask = true to u } }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { u -> ask = false to u } }
-    val act = Act({ page = it }, { x, r, t -> if (!s.demo) Repo.change(c, x.ofDay.filter { it.e.type == "tag" && it.j.optInt("start") == r.start }.map { it.e }, DayEvent(momentOf(x, r.start, System.currentTimeMillis()), "tag", JSONObject().put("start", r.start).put("minutes", r.minutes).put("tag", t).toString())) },
+    val act = Act({ page = it }, { x, r, t -> if (!s.demo) Repo.change(c, x.tagsOf(r).map { it.e }, DayEvent(momentOf(x, r.start, System.currentTimeMillis()), "tag", JSONObject().put("start", r.start).put("minutes", r.minutes).put("tag", t).toString())) },
         { f, st, m -> if (!s.demo) Repo.change(c, emptyList(), DayEvent(System.currentTimeMillis(), "mood", JSONObject().put("focus", f).put("stress", st).put("mood", m).toString())) }, { toDay(it); page = "today" }, { Repo.askWatch(c) }, { Repo.set(c, it) },
         { create.launch("wearlab-${"%tF".format(java.util.Locale.US, System.currentTimeMillis())}.wlbackup") }, { open.launch(arrayOf("*/*")) }, { scope.launch { Repo.deleteAll(c); note = w("داده‌ی روزانه پاک شد.", "Everyday data deleted.") } })
 

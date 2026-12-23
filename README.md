@@ -4,7 +4,7 @@
 
 WearLab turns a consumer smartwatch into a data-acquisition platform that a researcher can defend: every sample is timestamped on two clocks, every stream is checksummed, every dropout is counted, and every dataset ships with an automatic synchronization/quality report. It records raw or low-level PPG, per-beat IBI, EDA, skin temperature, motion, barometer, light, GPS and device context on the watch itself, with configurable duty-cycled capture windows.
 
-> Status: **v0.4 - acquisition layer complete and validated on hardware** (Galaxy Watch8 44 mm, SM-L330). Modelling, personalization and on-device inference are planned, not done. Nothing here is a medical device or makes clinical claims.
+> Status: **the recording layer (v0.4) is validated on hardware** (Galaxy Watch8 44 mm, SM-L330). The everyday app (v0.8.1) is built and tested on the PC only and has not run on a device yet. Modelling, personalization and on-device inference are planned, not done. Nothing here is a medical device or makes clinical claims.
 
 ## Why this exists
 
@@ -88,9 +88,9 @@ Principles (ADRs in [`docs/decisions/`](docs/decisions/)): raw data is immutable
 
 ```
 watch-app/        Wear OS app (Kotlin, Compose for Wear OS); packages: sensor/ session/ storage/ acquisition/ transfer/ ui/
-phone-gateway/    Android phone app: receives and verifies sessions (same applicationId as the watch app, as the Data Layer requires)
-common/           Shared transfer protocol (paths, JSON, SHA-256)
-analysis/         Python tools (stdlib only): sync_validation.py, verify_transfer.py
+phone-gateway/    Android phone app: everyday health app; receives and verifies sessions (same applicationId as the watch app, as the Data Layer requires)
+common/           Shared by both apps: transfer protocol, everyday data format and analysis, words and dates
+analysis/         Python: wearlab/ (pipeline, everyday analysis, viewer; needs requirements.txt), preprocessing/ (stdlib only)
 reports/          Real synchronization reports from the test sessions
 schemas/          JSON schema of the device capability report
 docs/             architecture (Persian master document), ADRs, sensor notes
@@ -115,7 +115,7 @@ On-change sensors (off-body, steps): the first row of each window is the *curren
 
 ```
 cd analysis
-.iewer.ps1 <folder of sessions> -Tz 3.5        # runs the pipeline, opens http://127.0.0.1:8765
+.\viewer.ps1 <folder of sessions> -Tz 3.5        # runs the pipeline, opens http://127.0.0.1:8765
 # or: python -m wearlab.pipeline <sessions> --out data ; python -m wearlab.dashboard data --open
 ```
 
@@ -132,11 +132,12 @@ The next step turns the logger into an app for daily use. Design: `docs/design/p
 
 ![Today, an earlier day and Trends on the phone, drawn from simulated data](docs/design/phone.png)
 
-**v0.8 (built and tested on the PC; not yet run on the watch or phone):**
+**v0.8.1 (built and tested on the PC; not yet run on the watch or phone):**
 
 - *Watch:* all-day monitoring (steps and arm movement in hardware batches, heart rate/IBI continuously at night and one minute in ten by day, skin conductance, skin temperature, Health Services totals), restart after reboot, automatic checksum-verified sending, a glance with the day around the bezel, mood check, one question when heart rate rises without activity, last night, tile, complication. The research tools are under Menu > Research.
 - *Phone:* Today, Heart, Sleep, Activity, Mind, Trends, Research, Settings; Persian (RTL, Solar Hijri dates) and English; light and dark; password-encrypted backup and restore; sample data to look around. No account, no internet permission.
 - *New in 0.8:* earlier days (arrows, swipe, or from Trends), each judged only with what was known then; medication, coffee and notes in one tap on watch or phone, shown on the day ribbon; every entry can be corrected or deleted; when the watch last sent, and Get now.
+- *0.8.1, after a full review:* the backup script now includes everyday data and the phone and compares every checksum; opening the app during a recording no longer marks it interrupted; Health Services takes over when the Samsung sensor service does not answer; steps of an unfinished day are not called below usual; what was not measured is not called usual; the watch no longer marks rises in hours usually slept through.
 - *Not there yet:* sleep stages and SpO2 from Samsung Health, workouts with GPS, reminders, the read-only web view for iPhone. The sampling schedule is provisional until the battery test.
 
 ## Attention study (Phase 10 software)
@@ -156,7 +157,7 @@ pip install -r analysis/requirements.txt
 cd analysis
 python -m wearlab.pipeline <session_dir> [<session_dir> ...] --out data --tz 3.5   # bronze + silver + gold
 python -m wearlab.report data                                                       # data/report.html
-python -m unittest discover -s tests                                                # 61 tests: synthetic signals with known answers, QC rules, dashboard API
+python -m unittest discover -s tests                                                # 66 tests: synthetic signals with known answers, QC rules, dashboard API
 ```
 
 | Layer | Content |

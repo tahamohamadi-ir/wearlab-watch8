@@ -40,6 +40,17 @@ class DailyStoreTest {
         now += 3 * 86_400_000L; assertEquals(0, s.prune()) // confirmed but recent: kept
     }
 
+    @Test fun hoursSleptThroughAreNoGroundForARise() {
+        val s = PhoneSummary(JSONObject("""{"band":[[50,60],[50,60],[60,80]],"sleeping_hours":[0,1]}"""))
+        assertNotNull(s.band[0]); assertNull(s.wakingBand[0]); assertNull(s.wakingBand[1]); assertEquals(80.0, s.wakingBand[2]!![1], 0.0)
+    }
+
+    @Test fun openingTheAppDoesNotBreakTheRunningSession() {
+        val st = com.wearlab.watch.storage.SessionStore(c); fun m(id: String) = File(st.dir(id), "manifest.json")
+        for (id in listOf("LIVE", "DEAD")) m(id).writeText("""{"status":"RUNNING","streams":{}}""")
+        assertEquals(listOf("DEAD"), st.recoverInterrupted("LIVE")); assertTrue("RUNNING" in m("LIVE").readText()); assertTrue("INTERRUPTED" in m("DEAD").readText())
+    }
+
     @Test fun summaryFromThePhoneIsReadAndMissingPartsStayMissing() {
         val s = PhoneSummary(JSONObject("""{"lang":"fa","band":[[50.5,80],null],"plan":{"night":false},"sleep_start":-20,"night_hr":57,"meds":["A"]}"""))
         assertEquals("fa", s.lang); assertEquals(listOf("A"), s.meds); assertEquals(50.5, s.band[0]!![0], 0.0); assertNull(s.band[1]); assertNull(s.band[23]); assertFalse(s.plan.night); assertTrue(s.plan.day)

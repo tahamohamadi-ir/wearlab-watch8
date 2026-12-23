@@ -42,7 +42,7 @@ class PhoneDataTest {
             val ds = Repo.dayStarts(now, 3, tz); assertEquals(now - 11 * 3600_000 - 30 * 60_000, ds[2]); assertEquals(86_400_000, ds[3] - ds[2])
             Importer(db).import("d/a", seg(listOf(MinuteRow(ds[1] / 60_000 + 5, true, 61.0, 1), MinuteRow(ds[2] / 60_000, true, 62.0, 1, 40)), e = listOf(DayEvent(ds[2] + 60_000, "mood", """{"focus":8}"""), DayEvent(ds[2] + 120_000, "tag", """{"start":3,"tag":"coffee"}"""))))
             val d = Repo.load(db.dao(), now, 0)
-            assertEquals(2, d.n); assertEquals(1, d.r.nowMin); assertEquals(61.0, d.r.t.hr[5], 0.0); assertEquals(62.0, d.r.t.hr[1440], 0.0); assertEquals(8.0, d.mood["focus"]!![1]!!, 0.0); assertEquals("coffee", d.tags[3])
+            assertEquals(2, d.n); assertEquals(1, d.r.nowMin); assertEquals(61.0, d.r.t.hr[5], 0.0); assertEquals(62.0, d.r.t.hr[1440], 0.0); assertEquals(8.0, d.mood["focus"]!![1]!!, 0.0); assertEquals("coffee", d.ofDay.single { it.e.type == "tag" }.j.getString("tag"))
             assertNull(d.r.nightHr[1]); assertEquals(Daily.State.MISSING, d.r.judged.getValue("hrv").state)
         } finally { TimeZone.setDefault(old) }
     }
@@ -102,7 +102,38 @@ class PhoneDataTest {
 
     @Test fun ordinaryDaysAskNothing() { val f = Repo.demo(c, 0, ShotsTest.NOW); assertTrue((f.n - 15 until f.today).count { f.asOf(it).r.rises.isNotEmpty() } <= 1); assertEquals(1, f.r.rises.size) }
 
-    @Test fun emptyDatabaseGivesAnEmptyDayNotACrash() { val d = Repo.load(db().dao(), 1798012800000L, 0); assertEquals(1, d.n); assertFalse(d.hasToday); assertNull(d.lastImport); Repo.summary(d, Settings()) }
+    // ---- found in the 0.8 review
+
+    /** [n] whole days of plain data and today until [until]. */
+    private fun plain(n: Int, until: Int, now: Long, e: List<DayEvent> = emptyList(), hr: (Int) -> Double = { 60.0 }): Data {
+        val db = db(); val ds = Repo.dayStarts(now, n + 1); val rows = ArrayList<MinuteRow>()
+        for (d in 0..n) for (m in 0 until if (d == n) until else 1440) rows += MinuteRow(ds[d] / 60_000 + m, true, if (d == n) hr(m) else 60.0 + m % 5, 1, if (m in 300 until 1200 && m % 10 == 0 && (d < n || m < 500)) 100 + d % 3 else 0)
+        Importer(db).import("daily_x/a", seg(rows, e = e)); return Repo.load(db.dao(), now, 0)
+    }
+
+    @Test fun anUnfinishedDayIsNotBelowUsualInSteps() = tehran {
+        val d = plain(20, 600, 1798012800000L); val j = d.r.judged.getValue("steps")
+        assertTrue(j.range.ready); assertTrue(j.value!! < j.range.lo); assertNotEquals(Daily.State.BELOW, j.state)
+        assertEquals(Daily.State.USUAL, d.asOf(19).r.judged.getValue("steps").state)
+    }
+
+    @Test fun anAnswerFitsTheRiseEvenWhenItsStartMovedAFewMinutes() = tehran {
+        val now = 1798012800000L; val e = DayEvent(now - 60_000, "tag", """{"start":604,"minutes":20,"tag":"coffee"}""")
+        val d = plain(20, 680, now, listOf(e)) { if (it in 600..630) 95.0 else 62.0 }
+        val r = d.r.rises.single(); assertNotEquals(604, r.start); assertNull(d.tagOf(Daily.Rise(100, 20, 9.0))); assertEquals("coffee", d.tagOf(r)?.j?.getString("tag"))
+    }
+
+    @Test fun whatWasNotMeasuredIsNotCalledUsual() = tehran {
+        val w = com.wearlab.common.Words(false); val f = Repo.demo(c, 0, ShotsTest.NOW)
+        val hidden = f.r.t.take(f.n).also { t -> t.hrv5.fill(Double.NaN); t.skin.fill(Double.NaN) }
+        val d = Data(DailyReport(hidden, f.r.nowMin), f.dayStart, emptyMap(), emptyList(), emptyMap(), 1L, null, false, 0)
+        val s = verdict(w, d, listOf(Metric.SLEEP, Metric.NIGHT_HR, Metric.HRV, Metric.SKIN))!!
+        assertFalse(s, "the rest as usual" in s && d.r.judged.filterKeys { it in setOf("hrv", "skin_temp") }.values.all { it.value == null } && !s.contains("measured"))
+    }
+
+    @Test fun lookingThroughManyDaysKeepsOnlyAFewInMemory() { val f = Repo.demo(c, 0, ShotsTest.NOW); for (i in 0 until 20) f.asOf(i); assertTrue((0 until 20).count { f.cached(it) != null } <= 8); assertNotNull(f.cached(19)) }
+
+    @Test fun emptyDatabaseGivesAnEmptyDayNotACrash() { val d = Repo.load(db().dao(), 1798012800000L, 0); assertEquals(1, d.n); assertFalse(d.hasToday); assertNull(d.lastImport); assertEquals(0, Repo.summary(d, Settings()).getJSONArray("sleeping_hours").length()) }
 
     @Test fun backupComesBackAndRefusesWrongPasswordAndDamage() {
         val a = tmp(); val f = File(a, "daily_20261223/seg_1.csv"); f.parentFile!!.mkdirs(); f.writeBytes(ByteArray(2_500_000) { (it * 31 % 251).toByte() })

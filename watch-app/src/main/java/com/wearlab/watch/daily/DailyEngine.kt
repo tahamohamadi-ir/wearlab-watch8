@@ -67,7 +67,7 @@ object DailyEngine {
     private var running = false
     private val agg = MinuteAggregator()
     private val jobs = HashMap<SensorType, Job>()
-    private var heart = DailyPlan.Heart.OFF
+    private var heartSince = 0L
     private var lastWhy = ""
     private var worn = true
     @Volatile private var looking = 0
@@ -94,6 +94,7 @@ object DailyEngine {
         if (!::app.isInitialized) return
         scope.launch {
             if (!running) return@launch
+            ticking?.cancelAndJoin() // a tick waiting in the middle would switch the sensors on again
             collectBatches()
             stopOptical()
             running = false
@@ -126,7 +127,7 @@ object DailyEngine {
     fun passive(c: Context, hr: List<Pair<Long, Double>>, totals: List<DayTotal>, state: String?) {
         app = c.applicationContext
         scope.launch {
-            if (heart == DailyPlan.Heart.OFF) hr.forEach { agg.hr(it.first, it.second) }
+            if (jobs[SensorType.HR_IBI]?.isActive != true) hr.forEach { agg.hr(it.first, it.second) }
             store().append(totals.joinToString("") { DailyFormat.line(it) } + (state?.let { DailyFormat.line(DayEvent(System.currentTimeMillis(), "hs_state", JSONObject().put("state", it).toString())) } ?: ""))
         }
     }
@@ -199,14 +200,17 @@ object DailyEngine {
         ticking?.invokeOnCompletion { if (again) { again = false; poke() } }
     }
 
-    private fun apply(w: DailyPlan.Want) {
+    private suspend fun apply(w: DailyPlan.Want) {
         if (w.why != lastWhy) {
             lastWhy = w.why
             store().append(DailyFormat.line(DayEvent(System.currentTimeMillis(), "mode", JSONObject().put("heart", w.heart.name.lowercase()).put("why", w.why).toString())))
         }
-        heart = w.heart
         val on = buildSet { if (w.heart != DailyPlan.Heart.OFF) add(SensorType.HR_IBI); if (w.eda) add(SensorType.EDA); if (w.skin) add(SensorType.SKIN_TEMP) }
         for ((t, j) in jobs) if (t !in on) j.cancel()
+        // Asked at every tick with flush() and still silent for 15 minutes: the connection is gone, start again.
+        val now = SystemClock.elapsedRealtime()
+        if (jobs[SensorType.HR_IBI]?.isActive == true && now - heartSince > 15 * 60_000L) { Log.w(TAG, "heart sensor silent, restarting"); stopOptical() } // waits until the old listeners are gone
+        if (SensorType.HR_IBI in on && jobs[SensorType.HR_IBI]?.isActive != true) heartSince = now
         for (t in on) if (jobs[t]?.isActive != true) jobs[t] = scope.launch {
             try { adapter(t).samples(SensorConfig()).collect { onSample(it) } }
             catch (e: CancellationException) { throw e }
@@ -222,13 +226,14 @@ object DailyEngine {
         live.keys.map { t -> scope.async { adapter(t).flush(4_000) } }.awaitAll()
         delay(300) // delivered samples pass through the collectors
         live.values.forEach { it.cancelAndJoin() }
-        jobs.clear(); heart = DailyPlan.Heart.OFF
+        jobs.clear()
     }
 
     private fun onSample(s: SensorSample) {
         val t = s.utcNs / 1_000_000; val v = s.values
         when (s.sensor) {
             SensorType.HR_IBI -> {
+                heartSince = SystemClock.elapsedRealtime()
                 if (v[1] == 1.0 && v[4] <= 0) { agg.hr(t, v[0]); if (v[0] > 0 && t > _ui.value.hrAtMs) _ui.value = _ui.value.copy(hr = v[0].toInt(), hrAtMs = t, error = null) }
                 if (v[4] >= 0) agg.beat(t, v[2].toInt(), v[3] == 0.0 && v[1] == 1.0)
             }
@@ -299,7 +304,7 @@ object DailyEngine {
         val s = DailyPrefs.summary(app) ?: return
         if (!s.prompts || minute < 9 * 60 || minute >= 22 * 60) return
         val hr = DoubleArray(Daily.DAY) { _ui.value.today[it]?.hr ?: Double.NaN }; val st = IntArray(Daily.DAY) { _ui.value.today[it]?.steps ?: 0 }
-        val r = Daily.unexplainedRises(hr, st, s.band, BooleanArray(Daily.DAY), 0, Daily.DAY).lastOrNull { minute - (it.start + it.minutes) < 15 } ?: return
+        val r = Daily.unexplainedRises(hr, st, s.wakingBand, BooleanArray(Daily.DAY), 0, Daily.DAY).lastOrNull { minute - (it.start + it.minutes) < 15 } ?: return
         val day = "%tF".format(java.util.Locale.US, System.currentTimeMillis())
         if (r.start == askedStart || !DailyPrefs.promptAllowed(app, day)) return
         askedStart = r.start

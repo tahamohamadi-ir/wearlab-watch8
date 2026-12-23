@@ -107,6 +107,12 @@ class ServerTests(unittest.TestCase):
     def tearDownClass(cls):
         cls.srv.shutdown(); cls.srv.server_close()
 
+    def test_other_host_names_are_refused(self):
+        r = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/overview", headers={"Host": "evil.example:8765"})
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(r, timeout=10)
+        self.assertEqual(e.exception.code, 403)
+
     def get(self, path):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}", timeout=10) as r:
             return r.status, r.read()

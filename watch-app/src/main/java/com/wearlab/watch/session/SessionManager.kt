@@ -61,6 +61,10 @@ class SessionManager(private val context: Context, private val store: SessionSto
         SessionState.STARTING, SessionState.RUNNING, SessionState.STOPPING, SessionState.FINALIZING,
     )
 
+    /** Id of the session being recorded, from its first file until its manifest is final. */
+    @Volatile var current: String? = null; private set
+    private val launched = java.util.concurrent.atomic.AtomicBoolean()
+
     private fun move(next: SessionState, msg: String? = null) {
         val cur = _ui.value.state
         check(cur.canMoveTo(next)) { "illegal transition $cur > $next" }
@@ -103,7 +107,7 @@ class SessionManager(private val context: Context, private val store: SessionSto
     }
 
     fun start(cfg: ScheduleConfig, adapters: List<SensorAdapter>) {
-        if (active) return
+        if (active || !launched.compareAndSet(false, true)) return // a double tap is one recording
         stopRequested = false
         wakeSignal.tryReceive()
         _ui.value = SessionUi()
@@ -139,6 +143,7 @@ class SessionManager(private val context: Context, private val store: SessionSto
             val protocolId = if (cfg == base) p.id else p.id + "+CUSTOM"
             move(SessionState.CONFIGURED)
             id = SessionId.make(p.participantId, System.currentTimeMillis(), p.label, store.nextIndex())
+            current = id
             val dir = store.dir(id)
             _ui.value = _ui.value.copy(sessionId = id, totalSec = cfg.totalSec, windowCount = cfg.windowCount)
             move(SessionState.STARTING)
@@ -383,10 +388,11 @@ class SessionManager(private val context: Context, private val store: SessionSto
                 store.appendEvent(id, JSONObject().put("utc_ns", Timebase.utcNs()).put("event", "session_error").put("detail", e.toString()))
             }
         } finally {
-            live = null
+            live = null; current = null
             runCatching { app.unregisterReceiver(receiver) }
             runCatching { InspectorService.cancelWindow(app) }
             InspectorService.stop()
+            launched.set(false)
         }
     }
 }

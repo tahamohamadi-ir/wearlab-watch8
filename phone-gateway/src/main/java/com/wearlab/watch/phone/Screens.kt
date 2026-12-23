@@ -36,8 +36,9 @@ fun verdict(w: Words, d: Data, ms: List<Metric>): String? {
     val j = ms.associateWith { d.r.judged.getValue(it.key) }; val judged = j.filterValues { it.state in setOf(State.USUAL, State.ABOVE, State.BELOW) }
     if (judged.isEmpty()) return null
     val out = judged.filterValues { it.state != State.USUAL }.entries.toList()
-    if (out.isEmpty()) return if (d.past) w("خواب و بدن شما آن شب مثل همیشه بود.", "Your sleep and body that night were as usual.") else w("خواب و بدن شما دیشب مثل همیشه بود.", "Your sleep and body last night were as usual.")
-    return out.mapIndexed { i, (m, v) -> (if (i == 0 || w.fa) m.title(w) else m.title(w).replaceFirstChar { it.lowercase() }) + " " + stateWord(w, v.state) }.joinToString(w("، ", ", ")) + w("؛ بقیه مثل همیشه.", "; the rest as usual.")
+    val some = judged.size < ms.size // what was not measured, or is still being learned, is not called usual
+    if (out.isEmpty()) return if (some) w("آنچه اندازه‌گیری شد مثل همیشه بود.", "What was measured was as usual.") else if (d.past) w("خواب و بدن شما آن شب مثل همیشه بود.", "Your sleep and body that night were as usual.") else w("خواب و بدن شما دیشب مثل همیشه بود.", "Your sleep and body last night were as usual.")
+    return out.mapIndexed { i, (m, v) -> (if (i == 0 || w.fa) m.title(w) else m.title(w).replaceFirstChar { it.lowercase() }) + " " + stateWord(w, v.state) }.joinToString(w("، ", ", ")) + if (out.size == judged.size) "." else if (some) w("؛ بقیه‌ی اندازه‌ها مثل همیشه.", "; the other measured values as usual.") else w("؛ بقیه مثل همیشه.", "; the rest as usual.")
 }
 
 private fun learning(w: Words, d: Data) = w("محدوده‌ی معمول شما بعد از ${w.num(Daily.MIN_NIGHTS)} شب ساخته می‌شود. ${if (d.past) "تا آن روز" else "تا حالا"} ${w.num(d.nights)} شب.", "Your usual range appears after ${Daily.MIN_NIGHTS} nights. ${d.nights} ${if (d.past) "by that day" else "so far"}.")
@@ -68,7 +69,7 @@ fun Today(d: Data, a: Act, pull: Repo.PullUi, at: Int, onAt: (Int) -> Unit, open
         else -> w("داده تا ${w.clock(r.nowMin - 1)} رسیده؛ ساعت ${w.num(r.wornShare[d.today] * 100)}٪ این مدت روی مچ بود.", "Data up to ${w.clock(r.nowMin - 1)}; the watch was worn for ${w.num(r.wornShare[d.today] * 100)}% of that time.")
     }, Modifier.padding(bottom = 6.dp))
     if (!d.past && !d.demo) WatchLine(d, pull, System.currentTimeMillis(), a.pull)
-    for (x in r.rises.filter { d.tags[it.start] == null }.takeLast(2)) Card {
+    for (x in r.rises.filter { d.tagOf(it) == null }.takeLast(2)) Card {
         Text(w("ساعت ${w.clock(x.start)} چه خبر بود؟", "What was going on at ${w.clock(x.start)}?"), fontWeight = FontWeight.Bold)
         FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for ((key, t) in TAGS) Chip(w(t.first, t.second), false) { a.tag(d, x, key) } }
         if (d.demo) Muted(w("در حالت نمونه ثبت نمی‌شود.", "Nothing is saved in sample mode."), Modifier.padding(top = 8.dp), 14)
@@ -78,7 +79,7 @@ fun Today(d: Data, a: Act, pull: Repo.PullUi, at: Int, onAt: (Int) -> Unit, open
         Text(w.num(v), Modifier.widthIn(min = 76.dp), fontSize = 40.sp, lineHeight = 48.sp, fontWeight = FontWeight.Light, color = if (o) k.out else k.ink)
         Column { Text(w.clock(at), fontWeight = FontWeight.Bold); Muted((if (v.isNaN()) w("اندازه‌گیری نشده", "not measured") else w("ضربان در دقیقه", "beats per minute")) + (b?.let { w("، معمول این ساعت ", ", usual now ") + w.num(it[0]) + w(" تا ", "–") + w.num(it[1]) } ?: ""), size = 13) }
     }
-    DayRibbon(d, at, { tagWord(w, d.tags[it] ?: "") }, onAt)
+    DayRibbon(d, at, onAt)
     if (b != null) Key(k.band to w("محدوده‌ی معمول شما", "your usual range"), k.out to w("خارج از معمول", "outside usual"))
     EntryList(d, open)
     H3(if (d.past) w("این روز نسبت به معمول شما تا آن وقت", "This day against your usual until then") else w("امروز نسبت به خودتان", "Today against your own usual"))

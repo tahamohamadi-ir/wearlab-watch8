@@ -69,7 +69,7 @@ fun DrawScope.dayRing(today: Map<Int, MinuteRow>, s: PhoneSummary?, now: Int, sh
     if (showNight && s?.sleepStart != null && s.sleepEnd != null) ring(maxOf(0, s.sleepStart).toFloat(), s.sleepEnd.toFloat(), SleepC)
     val steps = IntArray(Daily.DAY) { today[it]?.steps ?: 0 }
     for (b in Daily.bouts(steps, 0, Daily.DAY)) ring(b.start.toFloat(), b.end.toFloat(), ActC)
-    s?.band?.let { band ->
+    s?.wakingBand?.let { band ->
         val hr = DoubleArray(Daily.DAY) { today[it]?.hr ?: Double.NaN }
         for (r in Daily.unexplainedRises(hr, steps, band, BooleanArray(Daily.DAY), 0, Daily.DAY)) ring(r.start.toFloat(), (r.start + r.minutes).toFloat(), OutC)
     }

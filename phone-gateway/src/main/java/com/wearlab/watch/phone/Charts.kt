@@ -70,7 +70,7 @@ private fun range(d: Data, day: IntRange): Pair<Double, Double> {
 
 /** The signature of the app: one day from midnight downwards - sleep, activity and mood beside heart rate on the own range. */
 @Composable
-fun DayRibbon(d: Data, at: Int, tagName: (Int) -> String, onAt: (Int) -> Unit) {
+fun DayRibbon(d: Data, at: Int, onAt: (Int) -> Unit) {
     val k = LocalInk.current; val w = LocalWords.current; val tm = rememberTextMeasurer(); val t = d.today; val now = d.r.nowMin
     val hr = remember(d) { d.hr5(t) }; val (lo, hi) = remember(d) { range(d, t..t) }; val un = remember(d) { d.unworn(t) }
     val marks = d.ofDay.filter { it.e.type != "tag" }
@@ -100,7 +100,7 @@ fun DayRibbon(d: Data, at: Int, tagName: (Int) -> String, onAt: (Int) -> Unit) {
         for (e in marks) { val yy = y(e.minute.toDouble()); val mood = e.e.type == "mood"
             p.dot(k.bg, 56.dp.toPx(), yy, 8.dp.toPx()); p.dot(if (mood) k.mood else k.ink, 56.dp.toPx(), yy, (if (mood) 7 else 5).dp.toPx())
             label(if (mood) "${w("تمرکز", "Focus")} ${w.num(e.j.optDouble("focus", 0.0))}" else markWord(w, e), yy) }
-        for (r in d.r.rises) { val yy = y(r.start + r.minutes / 2.0); drawCircle(k.out, 7.dp.toPx(), Offset(p.x(56.dp.toPx()), yy), style = Stroke(2.5f.dp.toPx())); label(d.tags[r.start]?.let { tagName(r.start) } ?: w("؟", "?"), yy) }
+        for (r in d.r.rises) { val yy = y(r.start + r.minutes / 2.0); drawCircle(k.out, 7.dp.toPx(), Offset(p.x(56.dp.toPx()), yy), style = Stroke(2.5f.dp.toPx())); label(d.tagOf(r)?.let { tagWord(w, it.j.getString("tag")) } ?: w("؟", "?"), yy) }
         p.line(k.ink, 44.dp.toPx(), y(at.toDouble()), size.width, y(at.toDouble()), 1.5f.dp.toPx())
         hr[(at / 5).coerceIn(0, 287)].let { if (!it.isNaN()) { p.dot(k.bg, hx(it), y(at.toDouble()), 8.dp.toPx()); p.dot(k.ink, hx(it), y(at.toDouble()), 6.dp.toPx()) } }
     }

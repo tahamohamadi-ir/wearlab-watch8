@@ -10,6 +10,7 @@ No composite "readiness" or "stress" score. Each number is a published quantity 
 | Overnight HRV | median RMSSD of 5-min segments; 7-night mean of ln RMSSD vs previous 28 days +- 0.5 SD | tested; the threshold is a convention from training research |
 | Own range | median +- 1.28 robust SD of the previous 28 days; "learning" below 14 days | tested |
 | Unexplained rise | >= 10 min above the own hourly 90th percentile, by >= 5 bpm on average (without this, 2-3 chance alarms a day on simulated data; to be tuned on real days), no walking during or 30 min before; hours that are mostly slept through have no waking range and are skipped | the app asks what happened; it is not called stress |
+| Steps against the own range | whole days only; while today is not over, fewer steps than usual is not called "below" (phone app) | tested |
 | Active minutes, bouts | cadence >= 100 / >= 130 steps/min; vigorous counts double (WHO) | tested |
 | Zones, load | heart-rate reserve; Banister TRIMP with a neutral exponent (own comparison only) | tested |
 | Rhythm | interdaily stability, intradaily variability, relative amplitude | tested |

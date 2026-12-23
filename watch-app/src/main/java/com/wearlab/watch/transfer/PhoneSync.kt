@@ -46,13 +46,13 @@ object PhoneSync {
         TransferStatus.valueOf(JSONObject(File(dir, "transfer_state.json").readText()).getString("status"))
     }.getOrDefault(TransferStatus.PENDING)
 
-    suspend fun syncAll(context: Context, store: SessionStore, onProgress: (String) -> Unit): SyncResult = withContext(Dispatchers.IO) {
+    suspend fun syncAll(context: Context, store: SessionStore, active: String?, onProgress: (String) -> Unit): SyncResult = withContext(Dispatchers.IO) {
         val nodes = Wearable.getNodeClient(context).connectedNodes.await()
         val node = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull()
             ?: return@withContext SyncResult(0, 0, 0, "phone not connected")
         val pending = store.root.listFiles { f -> f.isDirectory }.orEmpty().sortedBy { it.name }.filter { d ->
             val status = runCatching { JSONObject(File(d, "manifest.json").readText()).getString("status") }.getOrDefault("RUNNING")
-            status != "RUNNING" && statusOf(d) != TransferStatus.ACKNOWLEDGED
+            d.name != active && status != "RUNNING" && statusOf(d) != TransferStatus.ACKNOWLEDGED
         }
         var ok = 0
         var bad = 0

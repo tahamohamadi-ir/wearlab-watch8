@@ -63,10 +63,11 @@ class SessionStore(context: Context) {
     /**
      * Crash recovery: any session whose manifest still says RUNNING/STARTING was cut off (app kill,
      * reboot, battery). Raw files are never modified; counts and checksums are recomputed as they are.
+     * [active] is the session being recorded right now: opening the app again must not declare it broken.
      */
-    fun recoverInterrupted(): List<String> {
+    fun recoverInterrupted(active: String? = null): List<String> {
         val recovered = mutableListOf<String>()
-        for (d in root.listFiles { f -> f.isDirectory } ?: emptyArray()) {
+        for (d in root.listFiles { f -> f.isDirectory && f.name != active } ?: emptyArray()) {
             val mf = File(d, "manifest.json")
             if (!mf.exists()) continue
             val m = runCatching { JSONObject(mf.readText()) }.getOrNull() ?: continue

@@ -20,7 +20,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.time.Instant
-import java.time.LocalDate
 
 /** Keeps the process alive for all-day monitoring. The work itself is in [DailyEngine]. */
 class DailyService : Service() {
@@ -76,11 +75,12 @@ class PassiveService : PassiveListenerService() {
     override fun onNewDataPointsReceived(d: DataPointContainer) {
         val boot = Instant.ofEpochMilli(System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime())
         val hr = d.getData(DataType.HEART_RATE_BPM).map { it.getTimeInstant(boot).toEpochMilli() to it.value }.filter { it.second > 0 }
-        val day = LocalDate.now().toString()
+        // a total that arrives after midnight still belongs to the day it was counted in
+        fun day(p: IntervalDataPoint<*>) = p.getEndInstant(boot).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
         val totals = listOfNotNull(
-            d.getData(DataType.CALORIES_DAILY).lastOrNull()?.let { DayTotal(day, "calories", it.value) },
-            d.getData(DataType.FLOORS_DAILY).lastOrNull()?.let { DayTotal(day, "floors", it.value) },
-            d.getData(DataType.STEPS_DAILY).lastOrNull()?.let { DayTotal(day, "hs_steps", it.value.toDouble()) },
+            d.getData(DataType.CALORIES_DAILY).lastOrNull()?.let { DayTotal(day(it), "calories", it.value) },
+            d.getData(DataType.FLOORS_DAILY).lastOrNull()?.let { DayTotal(day(it), "floors", it.value) },
+            d.getData(DataType.STEPS_DAILY).lastOrNull()?.let { DayTotal(day(it), "hs_steps", it.value.toDouble()) },
         )
         DailyEngine.passive(this, hr, totals, null)
     }

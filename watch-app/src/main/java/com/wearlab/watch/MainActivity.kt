@@ -50,7 +50,8 @@ class MainActivity : ComponentActivity() {
     private val backgroundLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { scan() }
     private var route by mutableStateOf<String?>(null)
 
-    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); intent.getStringExtra("route")?.let { route = it } }
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); intent.getStringExtra("route")?.takeIf { it in ROUTES || it == "glance" }?.let { route = it } }
+    private companion object { val ROUTES = setOf("ask", "mood", "night", "log") }
 
     override fun onStart() { super.onStart(); com.wearlab.watch.daily.DailyService.startIfEnabled(this) }
 
@@ -81,7 +82,7 @@ class MainActivity : ComponentActivity() {
         val mgr = InspectorRuntime.sessions ?: SessionManager(applicationContext, store).also { InspectorRuntime.sessions = it }
         // Automation hook for tests: `am start ... --es start_study ATTENTION_DEMO` opens the study screen and runs it.
         val startStudy = intent.getStringExtra("start_study").takeIf { BuildConfig.DEBUG }
-        val startRoute = if (startStudy != null) "study" else intent.getStringExtra("route")?.takeIf { it in setOf("ask", "mood", "night") } ?: "glance"
+        val startRoute = if (startStudy != null) "study" else intent.getStringExtra("route")?.takeIf { it in ROUTES } ?: "glance"
         val study = com.wearlab.watch.study.StudyRunner(applicationContext, store, mgr) { InspectorRuntime.adapters(this) }
         schedule = ScheduleStore.load(this, defaults("BASELINE_REST_V2"))
         startStudy?.let { study.start(it) }
@@ -91,7 +92,7 @@ class MainActivity : ComponentActivity() {
             mgr.start(d.copy(flushSec = intent.getIntExtra("flush", d.flushSec), totalMin = intent.getIntExtra("minutes", d.totalMin)), InspectorRuntime.adapters(this))
         }
         lifecycleScope.launch(Dispatchers.IO) {
-            store.recoverInterrupted()
+            store.recoverInterrupted(mgr.current)
             sessionList = store.list()
         }
         val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -119,7 +120,7 @@ class MainActivity : ComponentActivity() {
                     syncStatus = "connecting..."
                     syncStatus = runCatching {
                         com.wearlab.watch.daily.DailyEngine.sync(this@MainActivity)
-                        com.wearlab.watch.transfer.PhoneSync.syncAll(this@MainActivity, store) { syncStatus = it }.message
+                        com.wearlab.watch.transfer.PhoneSync.syncAll(this@MainActivity, store, mgr.current) { syncStatus = it }.message
                     }.getOrElse { "failed: ${it.message}" }
                     sessionList = store.list()
                     syncing = false

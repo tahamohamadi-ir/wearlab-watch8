@@ -172,6 +172,9 @@ def make_handler(data: Data):
             self._send(code, json.dumps(obj, allow_nan=False).encode(), "application/json")
 
         def do_GET(self):
+            # A web page whose name is pointed at 127.0.0.1 (DNS rebinding) must not be able to read health data.
+            if (self.headers.get("Host") or "").rsplit(":", 1)[0] not in ("127.0.0.1", "localhost"):
+                return self._json({"error": "local access only"}, 403)
             u = urlparse(self.path)
             parts = [p for p in u.path.split("/") if p]
             q = parse_qs(u.query)

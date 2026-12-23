@@ -90,7 +90,7 @@ fun MetricRow(m: Metric, j: Judged) {
                 val p = x(j.range.lo); val q = x(j.range.hi); drawRoundRect(k.band, Offset(minOf(p, q), y - 5.dp.toPx()), Size(Math.abs(q - p), 10.dp.toPx()), CornerRadius(5.dp.toPx()))
                 if (v != null) { drawCircle(k.bg, 8.dp.toPx(), Offset(x(v), y)); drawCircle(if (out) k.out else k.ink, 6.dp.toPx(), Offset(x(v), y)) }
             })
-            Muted("${w("معمول شما", "Your usual")}: ${m.value(w, j.range.lo)} ${w("تا", "to")} ${m.value(w, j.range.hi)}${if (out) w("؛ ", "; ") + stateWord(w, j.state) else ""}", Modifier.padding(bottom = 12.dp), 13)
+            Muted("${w("معمول شما", "Your usual")}: ${m.value(w, j.range.lo)} ${w("تا", "to")} ${m.value(w, j.range.hi)}${if (out) w("؛ ", "; ") + stateWord(w, j.state) else if (j.growing) w(" در یک روز کامل", " in a whole day") else ""}", Modifier.padding(bottom = 12.dp), 13)
         } else Muted(w("محدوده‌ی معمول شما بعد از ${w.num(Daily.MIN_NIGHTS)} روز ساخته می‌شود؛ تا حالا ${w.num(j.range.n)}", "Your usual range appears after ${Daily.MIN_NIGHTS} days; ${j.range.n} so far"), Modifier.padding(top = 2.dp, bottom = 12.dp), 13)
     }
 }

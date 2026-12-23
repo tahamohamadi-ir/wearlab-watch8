@@ -14,6 +14,9 @@ class PhoneSummary(j: JSONObject) {
     val prompts = j.optBoolean("prompts", true)
     val plan = j.optJSONObject("plan")?.let { DailyPlan(it.optBoolean("night", true), it.optBoolean("day", true)) } ?: DailyPlan()
     val band: Array<DoubleArray?> = Array(24) { h -> j.optJSONArray("band")?.optJSONArray(h)?.let { doubleArrayOf(it.getDouble(0), it.getDouble(1)) } }
+    private val sleeping = j.optJSONArray("sleeping_hours").let { a -> List(a?.length() ?: 0) { a!!.getInt(it) } }
+    /** The own range without the hours usually slept through; only this one may call something a rise. */
+    val wakingBand: Array<DoubleArray?> = Array(24) { h -> if (h in sleeping) null else band[h] }
     /** Local date the night belongs to, and its values; absent parts stay null. */
     val nightDate: String? = j.optString("night_date").ifEmpty { null }
     private fun i(o: JSONObject, k: String) = if (o.has(k)) o.getInt(k) else null

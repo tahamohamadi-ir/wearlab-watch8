@@ -6,6 +6,7 @@ import com.samsung.android.service.health.tracking.HealthTrackerException
 import com.samsung.android.service.health.tracking.HealthTrackingService
 import com.samsung.android.service.health.tracking.data.HealthTrackerType
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Process-wide connection to Samsung Health Sensor Service. */
 object SamsungHealth {
@@ -38,7 +39,8 @@ object SamsungHealth {
             }, context.applicationContext)
             svc.connectService()
         }
-        return d.await()
+        // Without an answer the caller would wait for ever and nothing else (Health Services) would take over.
+        return withTimeoutOrNull(30_000) { d.await() } ?: run { pending = null; error("Samsung Health Sensor Service did not answer") }
     }
 
     suspend fun supportedTypes(context: Context): Result<List<HealthTrackerType>> = runCatching {

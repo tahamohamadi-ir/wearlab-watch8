@@ -29,7 +29,8 @@ class Workout(val day: Int, val start: Int, val minutes: Int, val run: Boolean, 
     val hrMean = hr.filter { !it.isNaN() }.average()
     val hrMax = hr.filter { !it.isNaN() }.maxOrNull() ?: Double.NaN
 }
-class Judged(val value: Double?, val range: Daily.Range) { val state = Daily.compare(value, range) }
+/** [growing] = a sum that is not finished yet (steps of today): being under the own range says nothing before the day is over. */
+class Judged(val value: Double?, val range: Daily.Range, val growing: Boolean = false) { val state = Daily.compare(value, range).let { if (growing && it == Daily.State.BELOW) Daily.State.LEARNING else it } }
 
 /** Everything the phone shows, computed in one pass over the minute table. Same steps as `simulate.analyse` in Python. */
 class DailyReport(val t: DayTable, val nowMin: Int, mood: Map<String, List<Double?>> = emptyMap(), hrMax: Double = 190.0) {
@@ -72,7 +73,7 @@ class DailyReport(val t: DayTable, val nowMin: Int, mood: Map<String, List<Doubl
     val sleepingHours = Daily.sleepingHours(t.hr, t.steps, asleep, today)
     val rises = Daily.unexplainedRises(t.hr, t.steps, Array(24) { h -> if (h in sleepingHours) null else band[h] }, asleep, today * Daily.DAY, today * Daily.DAY + Daily.DAY)
     val judged = mapOf("rest_hr" to restHr, "night_hr" to nightHr, "hrv" to hrv, "skin_temp" to skin, "sleep_min" to sleepMin, "steps" to steps)
-        .mapValues { (_, v) -> Judged(v.last(), Daily.ownRange(v.dropLast(1))) }
+        .mapValues { (k, v) -> Judged(v.last(), Daily.ownRange(v.dropLast(1)), k == "steps" && nowMin < Daily.DAY) }
     val hrvTrend = Daily.hrvTrend(hrv)
     val sri = if (n < 6) null else Daily.sleepRegularity(asleep, t.worn, maxOf(0, n - 15) * Daily.DAY, today * Daily.DAY)
     val signDays = (20 until n).filter { Daily.severalSigns(nightHr, hrv, skin, it) }

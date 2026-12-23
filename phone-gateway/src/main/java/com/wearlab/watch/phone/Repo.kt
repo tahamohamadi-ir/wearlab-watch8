@@ -40,12 +40,16 @@ class Data(
     val hrMaxSet get() = hrMax > 0
     /** Mood checks, notes and answers of the shown day, in order of time. */
     val ofDay = entries.filter { it.day == today }.sortedBy { it.i }
-    val tags: Map<Int, String> = ofDay.filter { it.e.type == "tag" }.sortedBy { it.e.utcMs }.associate { it.j.getInt("start") to it.j.getString("tag") }
     val calories get() = totals[String.format(Locale.US, "%tF", dayStart[today])]?.get("calories")
     /** Medication names used before, latest first: offered on the phone and the watch. */
     val meds = entries.filter { it.e.type == DayEvent.LOG && it.j.optString("kind") == "med" }.sortedByDescending { it.i }.map { it.j.optString("name") }.filter { it.isNotBlank() }.distinct()
 
-    private val views = java.util.concurrent.ConcurrentHashMap<Int, Data>()
+    /** The answer to a rise. The watch knew less of the day when it asked, so its start may differ by some minutes. */
+    fun tagOf(x: Daily.Rise): Entry? = tagsOf(x).lastOrNull()
+    fun tagsOf(x: Daily.Rise): List<Entry> = ofDay.filter { it.e.type == "tag" && it.j.getInt("start").let { s -> s < x.start + x.minutes + 10 && s + it.j.optInt("minutes", 1) > x.start - 10 } }.sortedBy { it.e.utcMs }
+
+    // Each earlier day holds its own table of minutes: only the last few looked at are kept.
+    private val views = java.util.Collections.synchronizedMap(object : LinkedHashMap<Int, Data>(16, .75f, true) { override fun removeEldestEntry(e: Map.Entry<Int, Data>) = size > 6 })
     fun cached(d: Int): Data? = if (d == today) this else views[d]
     /** Day [d] as it looked at its end: only earlier days count for the own range. */
     fun asOf(d: Int): Data = cached(d) ?: Data(DailyReport(r.t.take(d + 1), Daily.DAY, emptyMap(), Repo.hrMaxOr190(hrMax)), dayStart.copyOf(d + 2), mood.mapValues { it.value.subList(0, d + 1) }, entries, totals, lastImport, battery, demo, hrMax, true).also { views[d] = it }
@@ -139,6 +143,8 @@ object Repo {
     class PullUi(val state: Pull, val files: Int = 0, val monitoring: Boolean = true)
     private val _pull = MutableStateFlow(PullUi(Pull.IDLE))
     val pull: StateFlow<PullUi> = _pull
+    /** What happened last time is not news when the app is opened again. */
+    fun forgetPull() { _pull.value.let { if (it.state != Pull.ASKING && it.state != Pull.SENDING) _pull.compareAndSet(it, PullUi(Pull.IDLE)) } }
     private var started = CompletableDeferred<JSONObject>(); private var ended = CompletableDeferred<JSONObject>()
 
     fun askWatch(c: Context) {
@@ -211,6 +217,8 @@ object Repo {
     fun summary(d: Data, s: Settings): JSONObject = JSONObject().apply {
         val r = d.r; val t = d.today
         put("lang", if (s.words().fa) "fa" else "en"); put("prompts", s.prompts); put("meds", JSONArray(d.meds.take(2))); put("plan", JSONObject().put("night", s.night).put("day", s.day))
+        // the watch does not know when its wearer sleeps: in these hours it must not call a value a rise
+        put("sleeping_hours", JSONArray(r.sleepingHours.sorted()))
         put("band", JSONArray(r.band.map { b -> if (b == null) JSONObject.NULL else JSONArray(listOf(Math.round(b[0] * 10) / 10.0, Math.round(b[1] * 10) / 10.0)) }))
         r.sleep[t]?.let {
             put("night_date", String.format(Locale.US, "%tF", d.dayStart[t])); put("sleep_start", it.start); put("sleep_end", it.end); put("asleep_min", it.asleepMin)

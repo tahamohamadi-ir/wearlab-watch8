@@ -17,9 +17,15 @@ import java.security.MessageDigest
  */
 class GatewayListenerService : WearableListenerService() {
 
+    /** The watch may walk out of range at any step. It offers the same files again later, so a failure is logged, never a crash. */
+    private inline fun guarded(what: String, f: () -> Unit) { try { f() } catch (e: Exception) { runCatching { Store.log(this, "$what failed: ${e.message}") } } }
+
     override fun onMessageReceived(ev: MessageEvent) {
         if (ev.path == TransferProtocol.PULLED) return com.wearlab.watch.phone.Repo.pulled(ev.data)
-        if (ev.path != TransferProtocol.OFFER) return
+        if (ev.path == TransferProtocol.OFFER) guarded("OFFER") { offered(ev) }
+    }
+
+    private fun offered(ev: MessageEvent) {
         val (session, files) = TransferProtocol.parseOffer(ev.data)
         val dir = Store.dir(this, session)
         File(dir, Store.OFFER_FILE).writeBytes(ev.data)
@@ -69,7 +75,7 @@ class GatewayListenerService : WearableListenerService() {
         File(dir, "$name.attempted").writeText("1")
         runCatching { client.close(ch) }
         if (ok && session.startsWith(com.wearlab.common.daily.DailyFormat.PREFIX)) com.wearlab.watch.phone.Repo.received(this, session, File(dir, name))
-        finishIfDone(session, dir, offer, ch.nodeId)
+        guarded("ACK $session") { finishIfDone(session, dir, offer, ch.nodeId) }
     }
 
     /** Sends the ACK once every offered file is present and matches; otherwise reports what failed. */
