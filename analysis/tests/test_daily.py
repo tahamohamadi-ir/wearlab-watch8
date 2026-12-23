@@ -140,5 +140,28 @@ class PlantedTruthTests(unittest.TestCase):
         self.assertTrue(self.a["simulated"])
 
 
+class ChanceRises(unittest.TestCase):
+    def test_a_little_above_the_range_is_not_a_rise(self):
+        m = np.arange(1440); hr = np.full(1440, 65.0); band = np.tile([60.0, 70.0], (24, 1)); none = np.zeros(1440, bool)
+        hr[600:640] = 73.0
+        self.assertEqual(D.unexplained_rises(hr, np.zeros(1440), band, m, none), [])
+        hr[600:640] = 76.0
+        self.assertEqual(len(D.unexplained_rises(hr, np.zeros(1440), band, m, none)), 1)
+
+
+class TakenBack(unittest.TestCase):
+    def test_gone_entries_are_left_out_whatever_the_order(self):
+        import tempfile
+        from pathlib import Path
+        from wearlab.daily_io import live_events, read_segment
+        with tempfile.TemporaryDirectory() as t:
+            a, b = Path(t, "a.csv"), Path(t, "b.csv")
+            a.write_text('#wearlab-daily,1,phone,app,210\nE,900,gone,{"of":100,"kind":"log"}\n', encoding="utf-8")
+            b.write_text('#wearlab-daily,1,watch,app,210\nE,200,log,{"kind":"med","name":"x, y"}\nE,100,log,{"kind":"note","text":"z"}\nE,100,mood,{"focus":4}\n', encoding="utf-8")
+            got = live_events([read_segment(a), read_segment(b)])
+        self.assertEqual([(e["utc_ms"], e["type"]) for e in got], [(100, "mood"), (200, "log")])
+        self.assertEqual(got[1]["name"], "x, y")
+
+
 if __name__ == "__main__":
     unittest.main()

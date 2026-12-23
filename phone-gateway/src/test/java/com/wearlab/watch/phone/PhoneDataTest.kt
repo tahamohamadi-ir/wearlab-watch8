@@ -57,6 +57,51 @@ class PhoneDataTest {
         } finally { TimeZone.setDefault(old) }
     }
 
+    private fun <T> tehran(f: () -> T): T { val old = TimeZone.getDefault(); TimeZone.setDefault(TimeZone.getTimeZone("Asia/Tehran")); try { return f() } finally { TimeZone.setDefault(old) } }
+
+    @Test fun entriesAreAddedCorrectedAndErased() = tehran {
+        val now = 1798012800000L; val db = db(); val i = Importer(db); val root = tmp(); val m = now / 60_000
+        i.import("daily_x/a", seg(listOf(MinuteRow(m - 30, true, 60.0, 1, battery = 71)), e = listOf(DayEvent(now - 60_000, "log", """{"kind":"caffeine"}"""))))
+        fun load(): Data { i.importAll(root); return Repo.load(db.dao(), now, 0) }
+        assertEquals(1, load().ofDay.size); assertEquals((m - 30) * 60_000 to 71, load().battery)
+        val note = DayEvent(now - 120_000, "log", """{"kind":"note","text":"secret, words"}""")
+        Repo.write(root, db.dao(), emptyList(), note); assertEquals("secret, words", load().ofDay[0].j.getString("text"))
+        // corrected in place: the same moment must not hide the new version
+        Repo.write(root, db.dao(), listOf(load().ofDay[0].e), note.copy(json = """{"kind":"note","text":"better"}"""))
+        assertEquals(listOf("better", ""), load().ofDay.map { it.j.optString("text") })
+        assertFalse(root.walkTopDown().filter { it.isFile }.any { "secret" in it.readText() })
+        // from the watch and from the phone: both go, and stay gone when the database is rebuilt from the files
+        Repo.write(root, db.dao(), load().ofDay.map { it.e }, null); assertTrue(load().ofDay.isEmpty())
+        val again = db(); Importer(again).import("daily_x/a", seg(listOf(MinuteRow(m - 30, true, 60.0, 1)), e = listOf(DayEvent(now - 60_000, "log", """{"kind":"caffeine"}""")))); Importer(again).importAll(root)
+        assertTrue(Repo.load(again.dao(), now, 0).ofDay.isEmpty())
+    }
+
+    @Test fun phoneEntriesDoNotCountAsNewsFromTheWatch() = tehran {
+        val db = db(); val root = tmp(); Repo.write(root, db.dao(), emptyList(), DayEvent(1798012800000L - 5, "log", """{"kind":"note"}""")); Importer(db).importAll(root)
+        val d = Repo.load(db.dao(), 1798012800000L, 0); assertEquals(1, d.ofDay.size); assertNull(d.lastImport); assertNull(d.battery)
+    }
+
+    @Test fun anEarlierDayIsJudgedWithWhatWasKnownThen() = tehran {
+        val f = Repo.demo(c, 0, ShotsTest.NOW); val x = f.asOf(40)
+        assertTrue(x.past); assertEquals(40, x.today); assertEquals(Daily.DAY, x.r.nowMin); assertEquals(f.dayStart[40], x.dayStart[x.today])
+        assertEquals(f.r.sleepMin[40], x.r.judged.getValue("sleep_min").value); assertEquals(f.r.nightHr.subList(0, 41), x.r.nightHr); assertEquals(f.r.steps[40], x.r.steps[40])
+        val r = Daily.ownRange(f.r.nightHr.subList(0, 40)); assertEquals(r.lo, x.r.judged.getValue("night_hr").range.lo, 0.0)
+        assertTrue(x.ofDay.isNotEmpty() && x.ofDay.all { it.day == 40 }); assertSame(x, f.asOf(40)); assertSame(f, f.asOf(f.today)); assertNull(x.calories)
+        assertEquals(Daily.State.LEARNING, f.asOf(5).r.judged.getValue("night_hr").state)
+    }
+
+    @Test fun medicationNamesReachTheWatchLatestFirst() = tehran {
+        val now = 1798012800000L; val db = db(); fun e(ago: Long, n: String) = DayEvent(now - ago * 60_000, "log", """{"kind":"med","name":"$n"}""")
+        Importer(db).import("daily_x/a", seg(listOf(MinuteRow(now / 60_000 - 1, true)), e = listOf(e(50, "A"), e(40, "B"), e(30, "A"), e(20, "C"), e(10, ""))))
+        val a = Repo.summary(Repo.load(db.dao(), now, 0), Settings()).getJSONArray("meds"); assertEquals("""["C","A"]""", a.toString())
+    }
+
+    @Test fun timeIsReadInBothScripts() {
+        assertEquals(497, minuteOf("۰۸", "۱۷")); assertEquals(497, minuteOf("8", "17")); assertNull(minuteOf("24", "00")); assertNull(minuteOf("", "5")); assertNull(minuteOf("7", "60"))
+    }
+
+    @Test fun ordinaryDaysAskNothing() { val f = Repo.demo(c, 0, ShotsTest.NOW); assertTrue((f.n - 15 until f.today).count { f.asOf(it).r.rises.isNotEmpty() } <= 1); assertEquals(1, f.r.rises.size) }
+
     @Test fun emptyDatabaseGivesAnEmptyDayNotACrash() { val d = Repo.load(db().dao(), 1798012800000L, 0); assertEquals(1, d.n); assertFalse(d.hasToday); assertNull(d.lastImport); Repo.summary(d, Settings()) }
 
     @Test fun backupComesBackAndRefusesWrongPasswordAndDamage() {

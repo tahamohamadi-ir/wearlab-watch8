@@ -72,4 +72,10 @@ class DailyDataTest {
         assertEquals(900, r.start); assertEquals(31, r.minutes); assertEquals(20.0, r.aboveBpm, 1e-9)
         st[905] = 90; assertTrue(Daily.unexplainedRises(hr, st, band, BooleanArray(1440), 0, 1440).isEmpty())
     }
+
+    @Test fun takenBackEntriesAreLeftOutAndSurviveTheFileFormat() {
+        val a = DayEvent(100, "log", """{"kind":"note","text":"a, \\"b\\""}"""); val b = DayEvent(100, "mood", """{"focus":3}""")
+        val x = DailyFormat.parse((DailyFormat.header("d", "a", 0) + DailyFormat.line(a.gone(500)) + DailyFormat.line(a) + DailyFormat.line(b)).lineSequence())
+        assertEquals(0, x.badLines); assertEquals(3, x.events.size); assertEquals(listOf(b), DayEvent.live(x.events))
+    }
 }

@@ -47,6 +47,13 @@ def read_segment(path: Path) -> dict:
     return out
 
 
+def live_events(segments: list[dict]) -> list[dict]:
+    """Entries of all segments in order of time, without those the wearer took back ("gone" records name them)."""
+    ev = [e for s in segments for e in s["events"]]
+    gone = {(e["of"], e["kind"]) for e in ev if e["type"] == "gone"}
+    return sorted((e for e in ev if e["type"] != "gone" and (e["utc_ms"], e["type"]) not in gone), key=lambda e: e["utc_ms"])
+
+
 def table(segments: list[dict], tz_min: int | None = None) -> dict:
     """Merges segments (partial rows of one minute are combined) into whole local days."""
     tz = segments[-1]["tz_min"] if tz_min is None else tz_min
@@ -105,7 +112,7 @@ def demo(root: Path) -> None:
     q = {f"rmssd_{k}": hrv_features(np.array(x), min_beats=20)["rmssd_ms"] for k, x in {"clean": s["ibi"][0][0][:200].round(), "artefacts": np.where(np.arange(200) % 23 == 5, 1600, s["ibi"][1][0][:200].round())}.items()}
     x = {"clean": [int(v) for v in s["ibi"][0][0][:200].round()], "artefacts": [int(v) for v in np.where(np.arange(200) % 23 == 5, 1600, s["ibi"][1][0][:200].round())]}
     exp = {k: out[k] for k in ("sleep", "metrics", "judged", "activity", "load", "hrv_trend", "sri", "together", "several_signs_days", "tapestry")}
-    exp.update(rises=out["today"]["rises"], band=out["today"]["band"], workouts=[{k: w[k] for k in ("day", "start", "minutes", "kind", "hr_mean", "hr_max", "load", "zones")} for w in out["workouts"]], rmssd=q, ibi=x)
+    exp.update(rises=out["today"]["rises"], sleeping_hours=out["today"]["sleeping_hours"], band=out["today"]["band"], workouts=[{k: w[k] for k in ("day", "start", "minutes", "kind", "hr_mean", "hr_max", "load", "zones")} for w in out["workouts"]], rmssd=q, ibi=x)
     (root / "common/src/test/resources/expected.json").write_text(json.dumps(exp, separators=(",", ":"), default=float), encoding="utf-8")
     print(asset.stat().st_size, "bytes;", len(lines), "lines;", out["together"], out["several_signs_days"], out["today"]["rises"])
 

@@ -113,10 +113,14 @@ object DailyEngine {
     suspend fun release() { if (::app.isInitialized) withContext(scope.coroutineContext.minusKey(Job)) { if (running) stopOptical() } }
 
     /** An answer from the wearer; kept even when all-day monitoring is off. */
-    fun event(c: Context, type: String, json: JSONObject) {
+    fun event(c: Context, type: String, json: JSONObject): DayEvent {
         app = c.applicationContext
-        scope.launch { store().append(DailyFormat.line(DayEvent(System.currentTimeMillis(), type, json.toString()))) }
+        val e = DayEvent(System.currentTimeMillis(), type, json.toString())
+        scope.launch { store().append(DailyFormat.line(e)) }
+        return e
     }
+
+    fun undo(c: Context, e: DayEvent) { app = c.applicationContext; scope.launch { store().append(DailyFormat.line(e.gone(System.currentTimeMillis()))) } }
 
     /** Values that Health Services delivers on its own schedule; they also cover the time when our optical sensor rests. */
     fun passive(c: Context, hr: List<Pair<Long, Double>>, totals: List<DayTotal>, state: String?) {
@@ -133,9 +137,29 @@ object DailyEngine {
         _ui.value = _ui.value.copy(rise = null)
     }
 
-    /** Sends finished segments; returns how many days are fully confirmed. */
-    suspend fun sync(c: Context): String {
+    /** The phone asks for the newest data; it is told that we started and how it ended. */
+    fun pulled(c: Context, node: String) {
         app = c.applicationContext
+        val lock = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wearlab:pull").apply { acquire(3 * 60_000L) }
+        scope.launch {
+            try {
+                PhoneSync.answer(app, node, JSONObject().put("state", "started").put("monitoring", DailyPrefs.enabled(app)))
+                val n = runCatching { withTimeout(140_000) { sync(app) } }.onFailure { Log.w(TAG, "pull", it) }.getOrNull()
+                PhoneSync.answer(app, node, JSONObject().put("state", if (n == null) "failed" else "done").put("files", n ?: 0))
+            } finally { if (lock.isHeld) lock.release() }
+        }
+    }
+
+    private val syncing = kotlinx.coroutines.sync.Mutex()
+
+    /** Sends finished segments, one transfer at a time; returns how many files the phone confirmed. */
+    suspend fun sync(c: Context): Int {
+        app = c.applicationContext
+        syncing.lock()
+        try { return syncNow() } finally { syncing.unlock() }
+    }
+
+    private suspend fun syncNow(): Int {
         withContext(scope.coroutineContext.minusKey(Job)) { if (running) { collectBatches(); write(System.currentTimeMillis() / 60_000) }; store().closeSegment() }
         val s = withContext(scope.coroutineContext.minusKey(Job)) { store() }
         return PhoneSync.syncDaily(app, s).also { DailyPrefs.setLastSync(app, System.currentTimeMillis()) }

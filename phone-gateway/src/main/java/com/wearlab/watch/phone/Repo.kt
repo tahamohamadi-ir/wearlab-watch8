@@ -27,13 +27,29 @@ data class Settings(
 
 class Night(val restless: List<IntArray>, val hrShare: Double, val hrvSegments: Int, val hrvPossible: Int)
 
-/** One consistent picture for all screens. */
+/** Something the wearer entered; [i] = day * 1440 + minute. */
+class Entry(val e: DayEvent, val i: Int, val j: JSONObject) { val day get() = i / Daily.DAY; val minute get() = i % Daily.DAY }
+
+/** One consistent picture for all screens. Its last day is "today", or with [past] an earlier day seen with what was known then. */
 class Data(
-    val r: DailyReport, val dayStart: LongArray, val mood: Map<String, List<Double?>>, val checks: List<DayEvent>, val tags: Map<Int, String>,
-    val calories: Double?, val floors: Double?, val lastImport: Long?, val demo: Boolean, val hrMaxSet: Boolean,
+    val r: DailyReport, val dayStart: LongArray, val mood: Map<String, List<Double?>>, val entries: List<Entry>, private val totals: Map<String, Map<String, Double>>,
+    val lastImport: Long?, val battery: Pair<Long, Int>?, val demo: Boolean, private val hrMax: Int, val past: Boolean = false,
 ) {
     val n get() = r.n
     val today get() = r.today
+    val hrMaxSet get() = hrMax > 0
+    /** Mood checks, notes and answers of the shown day, in order of time. */
+    val ofDay = entries.filter { it.day == today }.sortedBy { it.i }
+    val tags: Map<Int, String> = ofDay.filter { it.e.type == "tag" }.sortedBy { it.e.utcMs }.associate { it.j.getInt("start") to it.j.getString("tag") }
+    val calories get() = totals[String.format(Locale.US, "%tF", dayStart[today])]?.get("calories")
+    /** Medication names used before, latest first: offered on the phone and the watch. */
+    val meds = entries.filter { it.e.type == DayEvent.LOG && it.j.optString("kind") == "med" }.sortedByDescending { it.i }.map { it.j.optString("name") }.filter { it.isNotBlank() }.distinct()
+
+    private val views = java.util.concurrent.ConcurrentHashMap<Int, Data>()
+    fun cached(d: Int): Data? = if (d == today) this else views[d]
+    /** Day [d] as it looked at its end: only earlier days count for the own range. */
+    fun asOf(d: Int): Data = cached(d) ?: Data(DailyReport(r.t.take(d + 1), Daily.DAY, emptyMap(), Repo.hrMaxOr190(hrMax)), dayStart.copyOf(d + 2), mood.mapValues { it.value.subList(0, d + 1) }, entries, totals, lastImport, battery, demo, hrMax, true).also { views[d] = it }
+
     /** Days with a night, i.e. how far the own range has been learned. */
     val nights = r.nightHr.dropLast(1).takeLast(Daily.RANGE_DAYS).count { it != null }
     val hasToday = (0 until Daily.DAY).any { r.t.seen[today * Daily.DAY + it] }
@@ -93,15 +109,59 @@ object Repo {
         refresh(c)
     }
 
-    /** What the wearer enters on the phone is written as a segment too: the files stay the complete record. */
-    fun event(c: Context, type: String, json: JSONObject) {
+    private var stamp = 0L
+    @Synchronized private fun stamp(): Long { stamp = maxOf(stamp + 1, System.currentTimeMillis()); return stamp }
+
+    /** Takes back [remove] and stores [add]; correcting an entry is both. The files stay the complete record, so each is a segment of its own. */
+    fun change(c: Context, remove: List<DayEvent>, add: DayEvent?) {
         val app = c.applicationContext
-        scope.launch {
-            val t = System.currentTimeMillis(); val dir = File(Store.root(app), "${DailyFormat.PREFIX}phone").apply { mkdirs() }
-            val part = File(dir, "seg_$t.tmp"); part.writeText(DailyFormat.header("phone", "app", TimeZone.getDefault().getOffset(t) / 60_000) + DailyFormat.line(DayEvent(t, type, json.toString())))
-            part.renameTo(File(dir, "seg_$t.csv")); refresh(app)
+        scope.launch(Dispatchers.IO) {
+            try { write(Store.root(app), Db.get(app).dao(), remove, add) } catch (e: Exception) { Log.e("WearLab", "entry", e) }
+            refresh(app)
         }
     }
+
+    fun write(root: File, dao: DailyDao, remove: List<DayEvent>, add: DayEvent?) {
+        val dir = File(root, "${DailyFormat.PREFIX}phone").apply { mkdirs() }
+        fun put(e: DayEvent) { val t = stamp(); val part = File(dir, "seg_$t.tmp"); part.writeText(DailyFormat.header("phone", "app", TimeZone.getDefault().getOffset(t) / 60_000) + DailyFormat.line(e)); check(part.renameTo(File(dir, "seg_$t.csv"))) { "could not store the entry" } }
+        // First the new one: an interruption may leave both, never neither.
+        if (add != null) put(add.let { a -> if (remove.any { it.utcMs == a.utcMs && it.type == a.type }) a.copy(utcMs = a.utcMs + 1) else a })
+        for (e in remove) {
+            put(e.gone(stamp())); dao.deleteEvent(e.utcMs, e.type)
+            // Typed on this phone: its words are erased, not only hidden. What came from the watch stays in its verified file.
+            dir.listFiles { f -> f.name.endsWith(".csv") }?.filter { f -> f.useLines { l -> l.any { it.startsWith("E,${e.utcMs},${e.type},") } } }?.forEach { it.delete() }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------ asking the watch
+
+    enum class Pull { IDLE, ASKING, SENDING, DONE, AWAY, SILENT, FAILED }
+    class PullUi(val state: Pull, val files: Int = 0, val monitoring: Boolean = true)
+    private val _pull = MutableStateFlow(PullUi(Pull.IDLE))
+    val pull: StateFlow<PullUi> = _pull
+    private var started = CompletableDeferred<JSONObject>(); private var ended = CompletableDeferred<JSONObject>()
+
+    fun askWatch(c: Context) {
+        if (_pull.value.state == Pull.ASKING || _pull.value.state == Pull.SENDING) return
+        val app = c.applicationContext; _pull.value = PullUi(Pull.ASKING); started = CompletableDeferred(); ended = CompletableDeferred()
+        scope.launch(Dispatchers.IO) {
+            _pull.value = try {
+                val node = com.google.android.gms.tasks.Tasks.await(Wearable.getNodeClient(app).connectedNodes).let { n -> n.firstOrNull { it.isNearby } ?: n.firstOrNull() }
+                if (node == null) PullUi(Pull.AWAY) else {
+                    com.google.android.gms.tasks.Tasks.await(Wearable.getMessageClient(app).sendMessage(node.id, TransferProtocol.PULL, ByteArray(0)))
+                    val on = withTimeoutOrNull(15_000) { started.await() }?.optBoolean("monitoring", true)
+                    if (on == null) PullUi(Pull.SILENT) else {
+                        _pull.value = PullUi(Pull.SENDING, monitoring = on)
+                        val e = withTimeoutOrNull(150_000) { ended.await() }
+                        if (e?.optString("state") == "done") PullUi(Pull.DONE, e.optInt("files"), on) else PullUi(Pull.FAILED, monitoring = on)
+                    }
+                }
+            } catch (e: Exception) { Log.i("WearLab", "ask watch: ${e.message}"); PullUi(Pull.AWAY) }
+            refresh(app)
+        }
+    }
+
+    fun pulled(data: ByteArray) { val j = runCatching { JSONObject(String(data)) }.getOrNull() ?: return; if (j.optString("state") == "started") started.complete(j) else { started.complete(j); ended.complete(j) } }
 
     // ------------------------------------------------------------------------------------------------
 
@@ -117,10 +177,10 @@ object Repo {
         fun index(ms: Long): Int { val d = ds.indexOfLast { it <= ms }; val m = ((ms - ds.getOrElse(d) { ds[0] }) / 60_000).toInt(); return if (d !in 0 until n || m >= Daily.DAY) -1 else d * Daily.DAY + m }
         for (d in 0 until n) for (e in dao.minutes(ds[d] / 60_000, ds[d + 1] / 60_000)) { val m = (e.min - ds[d] / 60_000).toInt(); if (m < Daily.DAY) t.set(d * Daily.DAY + m, e.row()) }
         for (h in dao.hrv5(ds[0] / Importer.BUCKET, ds[n] / Importer.BUCKET)) index(h.bucket * Importer.BUCKET).let { if (it >= 0) t.hrv5[it / 5] = h.rmssd }
-        val date = String.format(Locale.US, "%tF", nowMs); val tot = dao.totals().filter { it.date == date }.associate { it.key to it.value }
+        val tot = dao.totals().groupBy { it.date }.mapValues { (_, v) -> v.associate { it.key to it.value } }
         // Today ends at the last minute that arrived: the watch sends about hourly, and what has not come yet is not "not worn".
         val passed = ((nowMs - ds[n - 1]) / 60_000).toInt().coerceIn(0, Daily.DAY); val got = (passed - 1 downTo 0).firstOrNull { t.seen[(n - 1) * Daily.DAY + it] }?.plus(1) ?: 0
-        return build(t, ds, got, dao.events(ds[0]).map { DayEvent(it.utcMs, it.type, it.json) }, ::index, hrMax, tot["calories"], tot["floors"], dao.lastImport(), false)
+        return build(t, ds, got, dao.events(ds[0]).map { DayEvent(it.utcMs, it.type, it.json) }, ::index, hrMax, tot, dao.lastImport(), dao.lastBattery()?.let { it.min * 60_000 to it.battery }, false)
     }
 
     fun demo(c: Context, hrMax: Int, nowMs: Long = System.currentTimeMillis()): Data {
@@ -128,27 +188,29 @@ object Repo {
         val n = (seg.minutes.last().min / Daily.DAY).toInt() + 1; val t = DayTable(n); val ds = dayStarts(nowMs, n)
         for (r in seg.minutes) t.set(r.min.toInt(), r)
         for ((b, g) in seg.beats.groupBy { (it.start / Importer.BUCKET).toInt() }) Daily.rmssd(g.map { it.ibi })?.let { t.hrv5[b] = it }
-        return build(t, ds, (seg.minutes.last().min % Daily.DAY).toInt() + 1, seg.events, { (it / 60_000).toInt() }, hrMax, 2140.0, 9.0, nowMs, true)
+        return build(t, ds, (seg.minutes.last().min % Daily.DAY).toInt() + 1, seg.events + (0 until n).flatMap { d -> listOf(480 + d * 7 % 25 to "med", 570 + d * 13 % 50 to "caffeine").map { (m, x) -> DayEvent((d * 1440L + m) * 60_000, DayEvent.LOG, """{"kind":"$x"}""") } }, { (it / 60_000).toInt() }, hrMax, mapOf(String.format(Locale.US, "%tF", ds[n - 1]) to mapOf("calories" to 2140.0)), nowMs, null, true)
     }
 
-    private fun build(t: DayTable, ds: LongArray, now: Int, ev: List<DayEvent>, index: (Long) -> Int, hrMax: Int, cal: Double?, floors: Double?, last: Long?, demo: Boolean): Data {
-        val n = t.n; val sum = HashMap<String, Array<ArrayList<Double>>>(); val tags = HashMap<Int, String>(); val checks = ArrayList<DayEvent>()
-        for (e in ev) {
+    fun hrMaxOr190(v: Int) = if (v > 0) v.toDouble() else 190.0
+
+    private fun build(t: DayTable, ds: LongArray, now: Int, ev: List<DayEvent>, index: (Long) -> Int, hrMax: Int, totals: Map<String, Map<String, Double>>, last: Long?, battery: Pair<Long, Int>?, demo: Boolean): Data {
+        val n = t.n; val sum = HashMap<String, Array<ArrayList<Double>>>(); val entries = ArrayList<Entry>()
+        for (e in DayEvent.live(ev)) {
+            if (e.type != "mood" && e.type != "tag" && e.type != DayEvent.LOG) continue
             val i = index(e.utcMs); if (i < 0) continue
             val j = runCatching { JSONObject(e.json) }.getOrNull() ?: continue
-            when (e.type) {
-                "mood" -> { checks += e; for (k in j.keys()) sum.getOrPut(k) { Array(n) { ArrayList() } }[i / Daily.DAY].add(j.getDouble(k)) }
-                "tag" -> if (i / Daily.DAY == n - 1) tags[j.getInt("start")] = j.getString("tag")
-            }
+            if (e.type == "tag" && !(j.has("start") && j.has("tag"))) continue
+            entries += Entry(e, i, j)
+            if (e.type == "mood") for (k in j.keys()) sum.getOrPut(k) { Array(n) { ArrayList() } }[i / Daily.DAY].add(j.getDouble(k))
         }
         val mood = sum.mapValues { (_, v) -> v.map { x -> if (x.isEmpty()) null else x.average() } }
-        return Data(DailyReport(t, now.coerceIn(0, Daily.DAY), mood, if (hrMax > 0) hrMax.toDouble() else 190.0), ds, mood, checks, tags, cal, floors, last, demo, hrMax > 0)
+        return Data(DailyReport(t, now.coerceIn(0, Daily.DAY), mood, hrMaxOr190(hrMax)), ds, mood, entries, totals, last, battery, demo, hrMax)
     }
 
     /** Language, plan, own range and last night for the glance, tile and questions on the watch. */
     fun summary(d: Data, s: Settings): JSONObject = JSONObject().apply {
         val r = d.r; val t = d.today
-        put("lang", if (s.words().fa) "fa" else "en"); put("prompts", s.prompts); put("plan", JSONObject().put("night", s.night).put("day", s.day))
+        put("lang", if (s.words().fa) "fa" else "en"); put("prompts", s.prompts); put("meds", JSONArray(d.meds.take(2))); put("plan", JSONObject().put("night", s.night).put("day", s.day))
         put("band", JSONArray(r.band.map { b -> if (b == null) JSONObject.NULL else JSONArray(listOf(Math.round(b[0] * 10) / 10.0, Math.round(b[1] * 10) / 10.0)) }))
         r.sleep[t]?.let {
             put("night_date", String.format(Locale.US, "%tF", d.dayStart[t])); put("sleep_start", it.start); put("sleep_end", it.end); put("asleep_min", it.asleepMin)

@@ -40,7 +40,10 @@ interface DailyDao {
     @Query("SELECT * FROM total") fun totals(): List<TotalE>
     @Upsert fun putTotals(r: List<TotalE>)
     @Query("SELECT COUNT(*) FROM segment WHERE name = :n") fun hasSegment(n: String): Int
-    @Query("SELECT MAX(importedMs) FROM segment") fun lastImport(): Long?
+    /** From the watch only; what is entered on the phone is stored under daily_phone. */
+    @Query("SELECT MAX(importedMs) FROM segment WHERE name NOT LIKE 'daily_phone/%'") fun lastImport(): Long?
+    @Query("SELECT * FROM minute WHERE battery >= 0 ORDER BY min DESC LIMIT 1") fun lastBattery(): MinuteE?
+    @Query("DELETE FROM event WHERE utcMs = :t AND type = :type") fun deleteEvent(t: Long, type: String)
     @Insert fun putSegment(s: SegmentE)
 }
 

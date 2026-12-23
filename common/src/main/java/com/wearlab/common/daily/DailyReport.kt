@@ -15,6 +15,13 @@ class DayTable(val n: Int) {
     val hrv5 = DoubleArray(n * Daily.DAY / 5) { Double.NaN }
 
     fun set(i: Int, r: MinuteRow) { hr[i] = r.hr; steps[i] = r.steps; worn[i] = r.worn; angle[i] = r.angle; move[i] = r.move; skin[i] = r.skin; seen[i] = true }
+
+    /** The first [k] days only: what was known at the end of day k - 1. */
+    fun take(k: Int) = DayTable(k).also { o ->
+        val e = k * Daily.DAY
+        hr.copyInto(o.hr, 0, 0, e); steps.copyInto(o.steps, 0, 0, e); worn.copyInto(o.worn, 0, 0, e); angle.copyInto(o.angle, 0, 0, e); move.copyInto(o.move, 0, 0, e)
+        skin.copyInto(o.skin, 0, 0, e); seen.copyInto(o.seen, 0, 0, e); hrv5.copyInto(o.hrv5, 0, 0, e / 5)
+    }
 }
 
 class Sleep(val start: Int, val end: Int, val asleepMin: Int)
@@ -62,7 +69,8 @@ class DailyReport(val t: DayTable, val nowMin: Int, mood: Map<String, List<Doubl
     val load = DoubleArray(n).also { l -> workouts.forEach { l[it.day] += it.load } }
 
     val band = Daily.hourlyBand(t.hr, t.steps, today)
-    val rises = Daily.unexplainedRises(t.hr, t.steps, band, asleep, today * Daily.DAY, today * Daily.DAY + Daily.DAY)
+    val sleepingHours = Daily.sleepingHours(t.hr, t.steps, asleep, today)
+    val rises = Daily.unexplainedRises(t.hr, t.steps, Array(24) { h -> if (h in sleepingHours) null else band[h] }, asleep, today * Daily.DAY, today * Daily.DAY + Daily.DAY)
     val judged = mapOf("rest_hr" to restHr, "night_hr" to nightHr, "hrv" to hrv, "skin_temp" to skin, "sleep_min" to sleepMin, "steps" to steps)
         .mapValues { (_, v) -> Judged(v.last(), Daily.ownRange(v.dropLast(1))) }
     val hrvTrend = Daily.hrvTrend(hrv)

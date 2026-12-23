@@ -97,8 +97,15 @@ object Daily {
         return Array(24) { h -> if (days[h].size < 7) null else v[h].toDoubleArray().also { it.sort() }.let { doubleArrayOf(Stats.percentileSorted(it, 10.0), Stats.percentileSorted(it, 90.0)) } }
     }
 
-    /** At least 10 min above the own range with no walking then or in the 30 min before. The app asks; it does not call this stress. */
-    fun unexplainedRises(hr: DoubleArray, steps: IntArray, band: Array<DoubleArray?>, asleep: BooleanArray, from: Int, to: Int, minLen: Int = 10, cooldown: Int = 30, bridge: Int = 12): List<Rise> {
+    /** Hours whose usual range comes mostly from sleep. It says nothing about being awake then, so a late evening is not a "rise". */
+    fun sleepingHours(hr: DoubleArray, steps: IntArray, asleep: BooleanArray, today: Int): Set<Int> {
+        val all = IntArray(24); val z = IntArray(24)
+        for (i in maxOf(0, (today - RANGE_DAYS) * DAY) until today * DAY) if (!hr[i].isNaN() && steps[i] < 60) { val h = i % DAY / 60; all[h]++; if (asleep[i]) z[h]++ }
+        return (0 until 24).filter { all[it] > 0 && z[it] * 2 > all[it] }.toSet()
+    }
+
+    /** At least 10 min, on average [minAbove] bpm above the own range, with no walking then or in the 30 min before. One minute in ten is above a 90th percentile anyway. The app asks; it does not call this stress. */
+    fun unexplainedRises(hr: DoubleArray, steps: IntArray, band: Array<DoubleArray?>, asleep: BooleanArray, from: Int, to: Int, minLen: Int = 10, cooldown: Int = 30, bridge: Int = 12, minAbove: Double = 5.0): List<Rise> {
         val n = to - from; val on = BooleanArray(n); val free = BooleanArray(n); var lastWalk = -9999
         for (k in 0 until n) {
             val i = from + k
@@ -112,7 +119,7 @@ object Daily {
         }
         // By day about one minute in ten is measured: unmeasured gaps between two raised readings are joined.
         for ((a, b) in runs(n) { !on[it] }) if (a > 0 && b < n && b - a <= bridge && (a until b).all { free[it] }) on.fill(true, a, b)
-        return runs(n) { on[it] }.filter { it[1] - it[0] >= minLen }.map { (a, b) -> Rise(a, b - a, (a until b).filter { !hr[from + it].isNaN() && band[it / 60 % 24] != null }.map { hr[from + it] - band[it / 60 % 24]!![1] }.average()) }
+        return runs(n) { on[it] }.filter { it[1] - it[0] >= minLen }.map { (a, b) -> Rise(a, b - a, (a until b).filter { !hr[from + it].isNaN() && band[it / 60 % 24] != null }.map { hr[from + it] - band[it / 60 % 24]!![1] }.average()) }.filter { it.aboveBpm >= minAbove }
     }
 
     // -------------------------------------------------------------------------------- activity

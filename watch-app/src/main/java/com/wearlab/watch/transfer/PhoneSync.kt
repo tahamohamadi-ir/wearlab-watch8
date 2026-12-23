@@ -66,8 +66,10 @@ object PhoneSync {
         SyncResult(pending.size, ok, bad, if (pending.isEmpty()) "nothing to send" else "$ok verified, $bad failed (${node.displayName})")
     }
 
+    suspend fun answer(context: Context, node: String, j: JSONObject) { runCatching { Wearable.getMessageClient(context).sendMessage(node, TransferProtocol.PULLED, j.toString().toByteArray()).await() } }
+
     /** Everyday segments: each closed file is offered until the phone has confirmed it. */
-    suspend fun syncDaily(context: Context, store: DailyStore): String = withContext(Dispatchers.IO) {
+    suspend fun syncDaily(context: Context, store: DailyStore): Int = withContext(Dispatchers.IO) {
         val nodes = Wearable.getNodeClient(context).connectedNodes.await()
         val node = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: error("phone not connected")
         var n = 0
@@ -75,7 +77,7 @@ object PhoneSync {
             val ok = exchange(context, d.name, files, node.id).first
             store.markAcked(d, ok); n += ok.size
         }
-        "$n files"
+        n
     }
 
     private suspend fun syncOne(context: Context, dir: File, nodeId: String): Boolean {
@@ -122,7 +124,9 @@ object PhoneSync {
 
 /** Receives the phone's WANT / ACK replies and its daily summary (declared in the manifest). */
 class WatchListenerService : WearableListenerService() {
-    override fun onMessageReceived(ev: MessageEvent) = PhoneSync.dispatch(ev)
+    /** Must return at once: WANT and ACK of the transfer itself arrive on this same thread. */
+    override fun onMessageReceived(ev: MessageEvent) =
+        if (ev.path == TransferProtocol.PULL) com.wearlab.watch.daily.DailyEngine.pulled(this, ev.sourceNodeId) else PhoneSync.dispatch(ev)
 
     override fun onDataChanged(events: DataEventBuffer) {
         for (e in events) if (e.type == DataEvent.TYPE_CHANGED && e.dataItem.uri.path == TransferProtocol.SUMMARY) {

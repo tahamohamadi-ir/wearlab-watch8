@@ -24,11 +24,11 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class Act(
-    val go: (String) -> Unit, val tag: (Daily.Rise, String) -> Unit, val mood: (Int, Int, Int) -> Unit, val settings: (Settings) -> Unit,
+    val go: (String) -> Unit, val tag: (Data, Daily.Rise, String) -> Unit, val mood: (Int, Int, Int) -> Unit, val day: (Int) -> Unit, val pull: () -> Unit, val settings: (Settings) -> Unit,
     val backup: () -> Unit, val restore: () -> Unit, val deleteAll: () -> Unit,
 )
 
-private val TAGS = listOf("coffee" to ("قهوه" to "Coffee"), "work" to ("کار فشرده" to "Busy work"), "worry" to ("نگرانی" to "Worry"), "heat" to ("گرما" to "Heat"), "good" to ("خبر خوب" to "Good news"), "unsure" to ("یادم نیست" to "Not sure"))
+val TAGS = listOf("coffee" to ("قهوه" to "Coffee"), "work" to ("کار فشرده" to "Busy work"), "worry" to ("نگرانی" to "Worry"), "heat" to ("گرما" to "Heat"), "good" to ("خبر خوب" to "Good news"), "unsure" to ("یادم نیست" to "Not sure"))
 fun tagWord(w: Words, k: String) = TAGS.firstOrNull { it.first == k }?.second?.let { w(it.first, it.second) } ?: k
 
 /** One sentence from the verdicts: what left the own range, or that nothing did. Null while nothing can be judged. */
@@ -36,11 +36,11 @@ fun verdict(w: Words, d: Data, ms: List<Metric>): String? {
     val j = ms.associateWith { d.r.judged.getValue(it.key) }; val judged = j.filterValues { it.state in setOf(State.USUAL, State.ABOVE, State.BELOW) }
     if (judged.isEmpty()) return null
     val out = judged.filterValues { it.state != State.USUAL }.entries.toList()
-    if (out.isEmpty()) return w("خواب و بدن شما دیشب مثل همیشه بود.", "Your sleep and body last night were as usual.")
+    if (out.isEmpty()) return if (d.past) w("خواب و بدن شما آن شب مثل همیشه بود.", "Your sleep and body that night were as usual.") else w("خواب و بدن شما دیشب مثل همیشه بود.", "Your sleep and body last night were as usual.")
     return out.mapIndexed { i, (m, v) -> (if (i == 0 || w.fa) m.title(w) else m.title(w).replaceFirstChar { it.lowercase() }) + " " + stateWord(w, v.state) }.joinToString(w("، ", ", ")) + w("؛ بقیه مثل همیشه.", "; the rest as usual.")
 }
 
-private fun learning(w: Words, d: Data) = w("محدوده‌ی معمول شما بعد از ${w.num(Daily.MIN_NIGHTS)} شب ساخته می‌شود. تا حالا ${w.num(d.nights)} شب.", "Your usual range appears after ${Daily.MIN_NIGHTS} nights. ${d.nights} so far.")
+private fun learning(w: Words, d: Data) = w("محدوده‌ی معمول شما بعد از ${w.num(Daily.MIN_NIGHTS)} شب ساخته می‌شود. ${if (d.past) "تا آن روز" else "تا حالا"} ${w.num(d.nights)} شب.", "Your usual range appears after ${Daily.MIN_NIGHTS} nights. ${d.nights} ${if (d.past) "by that day" else "so far"}.")
 
 @Composable
 fun Empty(a: Act, s: Settings) { val w = LocalWords.current
@@ -52,25 +52,26 @@ fun Empty(a: Act, s: Settings) { val w = LocalWords.current
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Today(d: Data, a: Act, at: Int, onAt: (Int) -> Unit) { val w = LocalWords.current; val k = LocalInk.current; val r = d.r; val rise = r.rises.lastOrNull()
+fun Today(d: Data, a: Act, pull: Repo.PullUi, at: Int, onAt: (Int) -> Unit, open: (Draft) -> Unit) { val w = LocalWords.current; val k = LocalInk.current; val r = d.r; val rise = r.rises.lastOrNull()
     val sum = verdict(w, d, listOf(Metric.SLEEP, Metric.NIGHT_HR, Metric.HRV, Metric.SKIN))
-    Muted(w.date(d.dayStart[d.today]))
     Headline(when {
-        !d.hasToday -> w("امروز هنوز داده‌ای نرسیده", "Nothing from today yet")
+        !d.hasToday -> if (d.past) w("از این روز داده‌ای نیست", "No data from this day") else w("امروز هنوز داده‌ای نرسیده", "Nothing from today yet")
         rise != null -> w("ساعت ${w.clock(rise.start)} ضربانتان بدون فعالیت بالا رفت", "At ${w.clock(rise.start)} your heart rate rose without activity")
         sum == null -> w("در حال شناختن معمول شما", "Learning what is usual for you")
         else -> sum
     })
     Muted(when {
-        !d.hasToday -> d.lastImport?.let { w("آخرین داده ${w.date(it)} رسید.", "The last data arrived on ${w.date(it)}.") } ?: ""
-        rise != null -> w("${w.num(rise.minutes)} دقیقه، حدود ${w.num(rise.aboveBpm)} ضربان بالاتر از معمول این ساعت. ", "${rise.minutes} minutes, about ${w.num(rise.aboveBpm)} beats above your usual for this hour. ") + (sum ?: "")
+        !d.hasToday -> if (d.past) w("ساعت در این روز چیزی ثبت نکرده یا هنوز نفرستاده است.", "The watch recorded nothing on this day or has not sent it.") else w("با رسیدن داده‌ی ساعت این صفحه پر می‌شود.", "This page fills when the watch sends.")
+        rise != null -> w("${w.num(rise.minutes)} دقیقه، حدود ${w.num(rise.aboveBpm)} ضربان بالاتر از معمول آن ساعت. ", "${rise.minutes} minutes, about ${w.num(rise.aboveBpm)} beats above your usual for that hour. ") + (sum ?: "")
         sum == null -> learning(w, d)
+        d.past -> w("ساعت ${w.num(r.wornShare[d.today] * 100)}٪ این روز روی مچ بود.", "The watch was worn for ${w.num(r.wornShare[d.today] * 100)}% of this day.")
         else -> w("داده تا ${w.clock(r.nowMin - 1)} رسیده؛ ساعت ${w.num(r.wornShare[d.today] * 100)}٪ این مدت روی مچ بود.", "Data up to ${w.clock(r.nowMin - 1)}; the watch was worn for ${w.num(r.wornShare[d.today] * 100)}% of that time.")
-    }, Modifier.padding(bottom = 10.dp))
-    if (rise != null) Card {
-        Text(w("آن موقع چه خبر بود؟", "What was going on then?"), fontWeight = FontWeight.Bold)
-        FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for ((key, t) in TAGS) Chip(w(t.first, t.second), d.tags[rise.start] == key) { a.tag(rise, key) } }
-        if (d.tags[rise.start] != null) Muted(w("ثبت شد.", "Saved."), Modifier.padding(top = 8.dp), 14)
+    }, Modifier.padding(bottom = 6.dp))
+    if (!d.past && !d.demo) WatchLine(d, pull, System.currentTimeMillis(), a.pull)
+    for (x in r.rises.filter { d.tags[it.start] == null }.takeLast(2)) Card {
+        Text(w("ساعت ${w.clock(x.start)} چه خبر بود؟", "What was going on at ${w.clock(x.start)}?"), fontWeight = FontWeight.Bold)
+        FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for ((key, t) in TAGS) Chip(w(t.first, t.second), false) { a.tag(d, x, key) } }
+        if (d.demo) Muted(w("در حالت نمونه ثبت نمی‌شود.", "Nothing is saved in sample mode."), Modifier.padding(top = 8.dp), 14)
     }
     val hr = remember(d) { d.hr5(d.today) }; val v = hr[(at / 5).coerceIn(0, 287)]; val b = bandAt(r.band, at / 60.0); val o = b != null && !v.isNaN() && (v.roundToInt() > b[1].roundToInt() || v.roundToInt() < b[0].roundToInt()) // as shown, so 64 is never "outside 64 to 77"
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -79,9 +80,10 @@ fun Today(d: Data, a: Act, at: Int, onAt: (Int) -> Unit) { val w = LocalWords.cu
     }
     DayRibbon(d, at, { tagWord(w, d.tags[it] ?: "") }, onAt)
     if (b != null) Key(k.band to w("محدوده‌ی معمول شما", "your usual range"), k.out to w("خارج از معمول", "outside usual"))
-    H3(w("امروز نسبت به خودتان", "Today against your own usual"))
+    EntryList(d, open)
+    H3(if (d.past) w("این روز نسبت به معمول شما تا آن وقت", "This day against your usual until then") else w("امروز نسبت به خودتان", "Today against your own usual"))
     for (m in listOf(Metric.SLEEP, Metric.NIGHT_HR, Metric.HRV, Metric.STEPS)) MetricRow(m, r.judged.getValue(m.key))
-    d.calories?.let { Line(w("کالری امروز", "Energy today"), w("برآورد Health Services ساعت", "Estimated by the watch's Health Services"), "${w.num(it)} kcal") }
+    d.calories?.let { Line(if (d.past) w("کالری این روز", "Energy of this day") else w("کالری امروز", "Energy today"), w("برآورد Health Services ساعت", "Estimated by the watch's Health Services"), "${w.num(it)} kcal") }
 }
 
 @Composable
@@ -103,27 +105,25 @@ fun Heart(d: Data) { val w = LocalWords.current; val r = d.r; val h = r.hrvTrend
 
 @Composable
 fun SleepScreen(d: Data) { val w = LocalWords.current; val r = d.r; val s = r.sleep[d.today]; val j = r.judged.getValue("sleep_min")
-    Muted(w.date(d.dayStart[d.today]))
-    if (s == null) { Headline(w("خوابی برای دیشب ثبت نشده", "No sleep recorded for last night")); Muted(w("برای تشخیص خواب، ساعت باید شب روی مچ باشد و دست‌کم دو ساعت بی‌حرکتی ببیند.", "To find sleep the watch must be worn at night and see at least two still hours.")) }
+    if (s == null) { Headline((if (d.past) w("خوابی برای آن شب ثبت نشده", "No sleep recorded for that night") else w("خوابی برای دیشب ثبت نشده", "No sleep recorded for last night"))); Muted(w("برای تشخیص خواب، ساعت باید شب روی مچ باشد و دست‌کم دو ساعت بی‌حرکتی ببیند.", "To find sleep the watch must be worn at night and see at least two still hours.")) }
     else {
         Headline(w.dur(s.asleepMin) + (stateWord(w, j.state).let { if (it.isEmpty()) w(" خواب", " asleep") else w(" خواب، $it", " asleep, $it") }))
         Muted(w("از ${w.clock(s.start)} تا ${w.clock(s.end)}. زمان خواب از بی‌حرکتی و زاویه‌ی دست برآورد شده و هنوز روی شب‌های واقعی شما سنجیده نشده است. مراحل خواب هنوز وصل نیست.", "From ${w.clock(s.start)} to ${w.clock(s.end)}. Timing is estimated from stillness and arm angle and has not been checked on your real nights yet. Sleep stages are not connected yet."))
         Spacer(Modifier.height(8.dp)); NightChart(d); Key(LocalInk.current.sleep to w("بی‌حرکت", "still"), LocalInk.current.band to w("ضربان معمول", "usual heart rate"))
     }
-    H3(w("بدن شما دیشب", "Your body last night")); for (m in listOf(Metric.NIGHT_HR, Metric.HRV, Metric.SKIN)) MetricRow(m, r.judged.getValue(m.key))
+    H3(if (d.past) w("بدن شما آن شب", "Your body that night") else w("بدن شما دیشب", "Your body last night")); for (m in listOf(Metric.NIGHT_HR, Metric.HRV, Metric.SKIN)) MetricRow(m, r.judged.getValue(m.key))
     H3(w("نظم خواب، ۱۴ شب", "Sleep regularity, 14 nights"))
     r.sri?.let { Row(verticalAlignment = Alignment.CenterVertically) { Text(w.num(it), fontSize = 48.sp, lineHeight = 58.sp, fontWeight = FontWeight.Light); Muted(w("از ۱۰۰؛ ۱۰۰ یعنی هر شب دقیقاً یک ساعت", "of 100; 100 means the same times every night"), Modifier.padding(start = 12.dp), 14) } }
         ?: Muted(w("بعد از حدود یک هفته داده‌ی پیوسته محاسبه می‌شود.", "Computed after about a week of continuous data."))
     NightsChart(d)
-    val wk = r.sleepMin.takeLast(7).filterNotNull(); if (wk.size >= 3) { H3(w("این هفته", "This week")); val m = wk.average().roundToInt(); val med = j.range.median
+    val wk = r.sleepMin.takeLast(7).filterNotNull(); if (wk.size >= 3) { H3(if (d.past) w("هفت شب تا این روز", "Seven nights up to this day") else w("این هفته", "This week")); val m = wk.average().roundToInt(); val med = j.range.median
         Muted(w("میانگین ${w.dur(m)} در شب", "${w.dur(m)} a night on average") + if (med.isNaN()) "." else abs(m - med.roundToInt()).let { x -> if (x < 5) w("، مثل معمول خودتان.", ", like your usual.") else if (m < med) w("، ${w.dur(x)} کمتر از معمول خودتان.", ", ${w.dur(x)} less than your usual.") else w("، ${w.dur(x)} بیشتر از معمول خودتان.", ", ${w.dur(x)} more than your usual.") }) }
 }
 
 @Composable
 fun Activity(d: Data) { val w = LocalWords.current; val k = LocalInk.current; val r = d.r; val st = r.steps[d.today]; val wk = r.active.takeLast(7); val mo = wk.sumOf { it.moderate }; val vi = wk.sumOf { it.vigorous * 2 }; val tw = r.workouts.filter { it.day == d.today }
     var open by remember(d) { mutableIntStateOf(-1) }
-    Muted(w.date(d.dayStart[d.today]))
-    Headline((st?.let { w("${w.num(it)} قدم", "${w.num(it)} steps") } ?: w("هنوز قدمی برای امروز نیست", "No steps for today yet")) + when { tw.any { it.run } -> w(" و یک دویدن", " and a run"); tw.isNotEmpty() -> w(" و ${w.num(tw.size)} پیاده‌روی", if (tw.size == 1) " and a walk" else " and ${tw.size} walks"); else -> "" })
+    Headline((st?.let { w("${w.num(it)} قدم", "${w.num(it)} steps") } ?: (if (d.past) w("از این روز قدمی ثبت نشده", "No steps recorded this day") else w("هنوز قدمی برای امروز نیست", "No steps for today yet"))) + when { tw.any { it.run } -> w(" و یک دویدن", " and a run"); tw.isNotEmpty() -> w(" و ${w.num(tw.size)} پیاده‌روی", if (tw.size == 1) " and a walk" else " and ${tw.size} walks"); else -> "" })
     r.judged.getValue("steps").let { if (it.range.ready) Muted(w("یک روز معمولی شما ${w.num(Math.round(it.range.median / 100) * 100.0)} قدم است.", "An ordinary day of yours has ${w.num(Math.round(it.range.median / 100) * 100.0)} steps.")) }
     StepsChart(remember(d) { d.stepsByHour(d.today) })
     val tot = maxOf(150, mo + vi).toFloat()
@@ -131,11 +131,11 @@ fun Activity(d: Data) { val w = LocalWords.current; val k = LocalInk.current; va
     Key(k.act to w("متوسط ", "moderate ") + w.num(mo), k.sleep to w("شدید، دو برابر حساب می‌شود ", "vigorous, counted double ") + w.num(vi))
     Muted(w("مرز ۱۵۰ دقیقه در هفته توصیه‌ی سازمان جهانی بهداشت است. دقیقه‌ها از سرعت قدم حساب می‌شوند، پس دوچرخه و وزنه در آن نیست.", "150 minutes a week is the World Health Organization guideline. Minutes are counted from step rate, so cycling and weights are not included."), Modifier.padding(top = 6.dp), 14)
     if (d.n >= 28) { val l7 = r.load.takeLast(7).average(); val l28 = r.load.takeLast(28).average()
-        Caption(w("بار تمرین", "Training load"), strong("", w.num(l7), w(" در روز، این هفته", " a day this week")))
+        Caption(w("بار تمرین", "Training load"), strong("", w.num(l7), w(" در روز، این ۷ روز", " a day, these 7 days")))
         Muted(w("میانگین چهار هفته ${w.num(l28)} است. ", "Your four-week average is ${w.num(l28)}. ") + if (l28 < 1) "" else if (abs(l7 / l28 - 1) < .2) w("این هفته شبیه همیشه است.", "This week is much like usual.") else if (l7 < l28) w("این هفته سبک‌تر است.", "This week is lighter.") else w("این هفته سنگین‌تر است.", "This week is heavier."), size = 14) }
     H3(w("پیاده‌روی و دویدن", "Walks and runs")); val list = r.workouts.takeLast(6).reversed()
     if (list.isEmpty()) Muted(w("راه رفتنِ ده دقیقه یا بیشتر خودش اینجا می‌آید.", "Walking for ten minutes or more appears here by itself."))
-    list.forEachIndexed { i, x -> Line("${if (x.run) w("دویدن", "Run") else w("پیاده‌روی", "Walk")}${w("، ", ", ")}${w.dur(x.minutes)}", (if (x.day == d.today) w("امروز", "Today") else w.weekday(d.dayStart[x.day])) + " " + w.clock(x.start), if (x.hrMean.isNaN()) "" else "${w.num(x.hrMean)} bpm") { open = if (open == i) -1 else i }; if (open == i) WorkoutCard(x, d) }
+    list.forEachIndexed { i, x -> Line("${if (x.run) w("دویدن", "Run") else w("پیاده‌روی", "Walk")}${w("، ", ", ")}${w.dur(x.minutes)}", (if (x.day == d.today && !d.past) w("امروز", "Today") else w.weekday(d.dayStart[x.day])) + " " + w.clock(x.start), if (x.hrMean.isNaN()) "" else "${w.num(x.hrMean)} bpm") { open = if (open == i) -1 else i }; if (open == i) WorkoutCard(x, d) }
 }
 
 @Composable
@@ -152,6 +152,7 @@ fun Mind(d: Data, a: Act) { val w = LocalWords.current; val names = listOf(w("ت
     names.forEachIndexed { i, n -> Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.SpaceBetween) { Text(n); Text(w.num(v.value[i]), fontSize = 22.sp, fontWeight = FontWeight.Bold) }
         Slider(v.value[i].toFloat(), { x -> v.value = v.value.toMutableList().also { it[i] = x.roundToInt() }; saved = false }, Modifier.semantics { contentDescription = n }, valueRange = 0f..10f, steps = 9, colors = SliderDefaults.colors(thumbColor = k.mood, activeTrackColor = k.mood, inactiveTrackColor = k.line, activeTickColor = k.mood, inactiveTickColor = k.line)) }
     Big(if (saved) w("ثبت شد", "Saved") else w("ثبت", "Save"), !saved && !d.demo) { a.mood(v.value[0], v.value[1], v.value[2]); saved = true }
+    if (saved) Muted(w("برای اصلاح یا حذف: صفحه‌ی امروز، ثبت‌های امروز.", "To correct or delete it: Today, Today’s entries."), Modifier.padding(top = 6.dp), 14)
     if (d.demo) Muted(w("در حالت نمونه ثبت نمی‌شود.", "Nothing is saved in sample mode."), Modifier.padding(top = 6.dp), 14)
     val f = d.mood["focus"] ?: List(d.n) { null }
     Caption(w("تمرکز، شش هفته", "Focus, six weeks"), strong(w.short(d.dayStart[sel]) + "  ", f[sel]?.let { w.num(it, 1) } ?: "–")); DayLine(d, f, null, true, sel, 120.dp, w("تمرکز، روز به روز", "Focus by day")) { sel = it }
@@ -166,7 +167,7 @@ fun Mind(d: Data, a: Act) { val w = LocalWords.current; val names = listOf(w("ت
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Trends(d: Data) { val w = LocalWords.current; val k = LocalInk.current; val r = d.r; var sleep by rememberSaveable { mutableStateOf(false) }; var sel by remember(d.n) { mutableIntStateOf(r.signDays.lastOrNull() ?: d.today) }
+fun Trends(d: Data, a: Act) { val w = LocalWords.current; val k = LocalInk.current; val r = d.r; var sleep by rememberSaveable { mutableStateOf(false) }; var sel by remember(d.n) { mutableIntStateOf(r.signDays.lastOrNull() ?: d.today) }
     Muted("${w.short(d.dayStart[maxOf(0, d.n - 42)])} ${w("تا", "to")} ${w.short(d.dayStart[d.today])}"); Headline(w("شش هفته در یک نگاه", "Six weeks in one piece"))
     Muted(w("هر ستون یک روز است و از نیمه‌شب پایین می‌آید. رنگ، فاصله از معمول خودتان را نشان می‌دهد. یک روز را لمس کنید.", "Each column is one day running down from midnight. Colour shows the distance from your own usual. Tap a day."))
     FlowRow(Modifier.padding(vertical = 10.dp), Arrangement.spacedBy(8.dp)) { Chip(w("ضربان", "Heart rate"), !sleep) { sleep = false }; Chip(w("خواب", "Sleep"), sleep) { sleep = true } }
@@ -176,7 +177,8 @@ fun Trends(d: Data) { val w = LocalWords.current; val k = LocalInk.current; val 
     Card { Text(w.date(d.dayStart[sel]), fontWeight = FontWeight.Bold)
         if (sign) Text(w("برای دومین شب پیاپی دست‌کم دو تا از این‌ها از معمول بیرون بود: ضربان شبانه بالاتر، HRV پایین‌تر، دمای پوست بالاتر.", "For a second night at least two of these left your usual: higher overnight heart rate, lower HRV, higher skin temperature."), Modifier.padding(vertical = 4.dp))
         Muted(listOf(Metric.SLEEP to r.sleepMin, Metric.NIGHT_HR to r.nightHr, Metric.HRV to r.hrv, Metric.STEPS to r.steps).joinToString("\n") { (m, v) -> "${m.title(w)}: ${v[sel]?.let { m.full(w, it) } ?: "–"}" }, size = 14)
-        if (sign) Muted(w("این یک تشخیص نیست. اگر حالتان خوب نبود یا ادامه پیدا کرد، با پزشک صحبت کنید.", "This is not a diagnosis. If you felt unwell or it continues, talk to a doctor."), Modifier.padding(top = 6.dp), 14) }
+        if (sign) Muted(w("این یک تشخیص نیست. اگر حالتان خوب نبود یا ادامه پیدا کرد، با پزشک صحبت کنید.", "This is not a diagnosis. If you felt unwell or it continues, talk to a doctor."), Modifier.padding(top = 6.dp), 14)
+        Row(Modifier.padding(top = 10.dp)) { Chip(w("باز کردن این روز", "Open this day"), false) { a.day(sel) } } }
     H3(w("مرور هفته", "Week in review"))
     for ((m, v) in listOf(Metric.SLEEP to r.sleepMin, Metric.NIGHT_HR to r.nightHr, Metric.HRV to r.hrv, Metric.STEPS to r.steps.dropLast(1))) { val x = v.takeLast(7).filterNotNull(); val y = v.dropLast(7).takeLast(7).filterNotNull()
         if (x.size < 3) Line(m.title(w), w("این هفته داده‌ی کافی ندارد", "not enough data this week")) else { val p = if (y.size < 3) null else (x.average() / y.average() - 1) * 100

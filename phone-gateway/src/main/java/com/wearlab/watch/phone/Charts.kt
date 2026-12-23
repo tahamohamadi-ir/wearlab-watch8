@@ -73,7 +73,7 @@ private fun range(d: Data, day: IntRange): Pair<Double, Double> {
 fun DayRibbon(d: Data, at: Int, tagName: (Int) -> String, onAt: (Int) -> Unit) {
     val k = LocalInk.current; val w = LocalWords.current; val tm = rememberTextMeasurer(); val t = d.today; val now = d.r.nowMin
     val hr = remember(d) { d.hr5(t) }; val (lo, hi) = remember(d) { range(d, t..t) }; val un = remember(d) { d.unworn(t) }
-    val checks = remember(d) { d.checks.mapNotNull { e -> val m = ((e.utcMs - d.dayStart[t]) / 60_000).toInt(); val f = runCatching { org.json.JSONObject(e.json).getInt("focus") }.getOrNull(); if (m in 0 until 1440 && f != null) m to f else null } }
+    val marks = d.ofDay.filter { it.e.type != "tag" }
     Canvas(Modifier.fillMaxWidth().height(760.dp).semantics {
         contentDescription = w("نوار روز", "Day ribbon"); stateDescription = w.clock(at)
         progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..maxOf(1, now).toFloat()); setProgress { onAt(it.toInt().coerceIn(0, now)); true }
@@ -87,7 +87,9 @@ fun DayRibbon(d: Data, at: Int, tagName: (Int) -> String, onAt: (Int) -> Unit) {
         val a = ArrayList<Offset>(); val b = ArrayList<Offset>()
         for (q in 0..96) bandAt(d.r.band, q / 4.0)?.let { a += Offset(p.x(hx(it[1])), y(q * 15.0)); b += Offset(p.x(hx(it[0])), y(q * 15.0)) }
         if (a.size > 2) drawPath(Path().apply { moveTo(a[0].x, a[0].y); a.drop(1).forEach { lineTo(it.x, it.y) }; b.reversed().forEach { lineTo(it.x, it.y) }; close() }, k.band)
-        fun block(s: Int, e: Int, c: Color, label: String) { val yy = y(maxOf(0, s).toDouble()); val h = maxOf(8.dp.toPx(), (e - maxOf(0, s)) * ph); p.rect(c, 50.dp.toPx(), yy, 12.dp.toPx(), h, 4.dp.toPx()); p.text(label, 68.dp.toPx(), yy + h / 2, c = k.ink, bold = true) }
+        // labels sit beside their mark, moved up or down when another one is already there
+        val taken = ArrayList<Float>(); fun label(s: String, yy: Float) { val q = listOf(0f, 14f, -14f, 28f, -28f).map { yy + it.dp.toPx() }.firstOrNull { c -> taken.none { abs(it - c) < 13.dp.toPx() } } ?: return; taken += q; p.text(s, 68.dp.toPx(), q, c = k.ink, bold = true) }
+        fun block(s: Int, e: Int, c: Color, label: String) { val yy = y(maxOf(0, s).toDouble()); val h = maxOf(8.dp.toPx(), (e - maxOf(0, s)) * ph); p.rect(c, 50.dp.toPx(), yy, 12.dp.toPx(), h, 4.dp.toPx()); label(label, yy + h / 2) }
         d.r.sleep[t]?.let { block(it.start, it.end, k.sleep, w("خواب", "Sleep")) }
         for (o in d.r.workouts.filter { it.day == t }) block(o.start, o.start + o.minutes, k.act, if (o.run) w("دویدن", "Run") else w("راه", "Walk"))
         for (u in un) { p.rect(k.soft, x0, y(u[0].toDouble()), size.width - x0, (u[1] - u[0]) * ph); if (u[1] - u[0] >= 30) p.text(if (u[2] == 1) w("بدون داده", "no data") else w("روی مچ نبود", "not worn"), size.width - 8.dp.toPx(), y((u[0] + u[1]) / 2.0), 1f, size = 13) }
@@ -95,8 +97,10 @@ fun DayRibbon(d: Data, at: Int, tagName: (Int) -> String, onAt: (Int) -> Unit) {
         for (i in 0 until 288) { if (hr[i].isNaN()) continue; val m = i * 5 + 2.5; val o = Offset(hx(hr[i]), y(m)); val q = bandAt(d.r.band, m / 60)
             if (i - last > 3) { pts += null; out += null }; pts += o; if (q != null && (hr[i] > q[1] || hr[i] < q[0])) out += o else out += null; last = i }
         p.path(pts, k.ink, 2.dp.toPx()); p.path(out, k.out, 3.dp.toPx())
-        for ((m, f) in checks) { p.dot(k.mood, 56.dp.toPx(), y(m.toDouble()), 7.dp.toPx()); p.text("${w("تمرکز", "Focus")} ${w.num(f)}", 68.dp.toPx(), y(m.toDouble()), c = k.ink, bold = true) }
-        for (r in d.r.rises) { val yy = y(r.start + r.minutes / 2.0); drawCircle(k.out, 7.dp.toPx(), Offset(p.x(56.dp.toPx()), yy), style = Stroke(2.5f.dp.toPx())); p.text(d.tags[r.start]?.let { tagName(r.start) } ?: w("؟", "?"), 68.dp.toPx(), yy, c = k.ink, bold = true) }
+        for (e in marks) { val yy = y(e.minute.toDouble()); val mood = e.e.type == "mood"
+            p.dot(k.bg, 56.dp.toPx(), yy, 8.dp.toPx()); p.dot(if (mood) k.mood else k.ink, 56.dp.toPx(), yy, (if (mood) 7 else 5).dp.toPx())
+            label(if (mood) "${w("تمرکز", "Focus")} ${w.num(e.j.optDouble("focus", 0.0))}" else markWord(w, e), yy) }
+        for (r in d.r.rises) { val yy = y(r.start + r.minutes / 2.0); drawCircle(k.out, 7.dp.toPx(), Offset(p.x(56.dp.toPx()), yy), style = Stroke(2.5f.dp.toPx())); label(d.tags[r.start]?.let { tagName(r.start) } ?: w("؟", "?"), yy) }
         p.line(k.ink, 44.dp.toPx(), y(at.toDouble()), size.width, y(at.toDouble()), 1.5f.dp.toPx())
         hr[(at / 5).coerceIn(0, 287)].let { if (!it.isNaN()) { p.dot(k.bg, hx(it), y(at.toDouble()), 8.dp.toPx()); p.dot(k.ink, hx(it), y(at.toDouble()), 6.dp.toPx()) } }
     }
@@ -133,7 +137,7 @@ fun NightChart(d: Data) {
     val night = remember(d) { d.night(d.today)!! }; val a = s.start - 15; val b = s.end + 15; val o = d.today * Daily.DAY
     val hr = remember(d) { (a until b step 5).map { m -> (0 until 5).mapNotNull { j -> d.r.t.hr.getOrNull(o + m + j)?.takeIf { !it.isNaN() } }.let { if (it.isEmpty()) null else it.average() } } }
     val lo = minOf(hr.filterNotNull().minOrNull() ?: 45.0, d.r.band.take(9).filterNotNull().minOfOrNull { it[0] } ?: 45.0) - 3; val hi = maxOf(hr.filterNotNull().maxOrNull() ?: 75.0, d.r.band.take(9).filterNotNull().maxOfOrNull { it[1] } ?: 75.0) + 3
-    Canvas(Modifier.fillMaxWidth().height(((b - a) * 0.72f).dp + 30.dp).semantics { contentDescription = w("خواب دیشب: زمان، حرکت و ضربان", "Last night: timing, movement and heart rate") }) {
+    Canvas(Modifier.fillMaxWidth().height(((b - a) * 0.72f).dp + 30.dp).semantics { contentDescription = w("خواب: زمان، حرکت و ضربان", "Sleep: timing, movement and heart rate") }) {
         val p = Pen(this, tm, k); val top = 30.dp.toPx(); val ph = (size.height - top) / (b - a)
         fun y(m: Int) = top + (m - a) * ph
         val x0 = size.width * 0.42f

@@ -129,6 +129,9 @@ fun WearLabApp(state: AppState, a: AppActions, study: com.wearlab.watch.study.St
                 val u by DailyEngine.ui.collectAsState()
                 AskRise(DailyPrefs.words(ctx), u.rise, { DailyEngine.answerRise(ctx, it) }) { if (!nav.popBackStack()) nav.navigate("glance") }
             }
+            composable("log") {
+                QuickLog(DailyPrefs.words(ctx), remember { DailyPrefs.summary(ctx)?.meds ?: emptyList() }, { kind, name -> DailyEngine.event(ctx, "log", org.json.JSONObject().put("kind", kind).apply { if (name != null) put("name", name) }) }, { DailyEngine.undo(ctx, it) }) { if (!nav.popBackStack()) nav.navigate("glance") }
+            }
             composable("night") { Night(DailyPrefs.words(ctx), remember { DailyPrefs.summary(ctx) }) }
             composable("home") { Home(s, nav::navigate) }
             composable("sensors") { SensorList(s) { nav.navigate("sensor/${it.name}") } }
@@ -178,6 +181,7 @@ private fun Small(text: String, color: Color = Color.Unspecified, bold: Boolean 
 @Composable
 private fun Menu(w: com.wearlab.common.Words, on: Boolean, s: AppState, a: AppActions, go: (String) -> Unit) = Screen {
     item { NavChip(w("ثبت حال", "Mood check"), w("حدود ده ثانیه", "about ten seconds")) { go("mood") } }
+    item { NavChip(w("ثبت سریع", "Quick log"), w("دارو، قهوه، نشانه", "medication, coffee, mark")) { go("log") } }
     item { NavChip(w("شب گذشته", "Last night"), w("خواب و بدن شما", "sleep and your body")) { go("night") } }
     item {
         var checked by remember { mutableStateOf(on) }

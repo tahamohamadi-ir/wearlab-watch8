@@ -41,8 +41,8 @@ class DailyStoreTest {
     }
 
     @Test fun summaryFromThePhoneIsReadAndMissingPartsStayMissing() {
-        val s = PhoneSummary(JSONObject("""{"lang":"fa","band":[[50.5,80],null],"plan":{"night":false},"sleep_start":-20,"night_hr":57}"""))
-        assertEquals("fa", s.lang); assertEquals(50.5, s.band[0]!![0], 0.0); assertNull(s.band[1]); assertNull(s.band[23]); assertFalse(s.plan.night); assertTrue(s.plan.day)
+        val s = PhoneSummary(JSONObject("""{"lang":"fa","band":[[50.5,80],null],"plan":{"night":false},"sleep_start":-20,"night_hr":57,"meds":["A"]}"""))
+        assertEquals("fa", s.lang); assertEquals(listOf("A"), s.meds); assertEquals(50.5, s.band[0]!![0], 0.0); assertNull(s.band[1]); assertNull(s.band[23]); assertFalse(s.plan.night); assertTrue(s.plan.day)
         assertEquals(-20, s.sleepStart); assertNull(s.hrv); assertNull(s.sleepState)
     }
 }

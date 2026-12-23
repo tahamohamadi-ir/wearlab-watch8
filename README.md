@@ -130,12 +130,13 @@ Read-only, no dependencies, bound to loopback only (the data are health and loca
 
 The next step turns the logger into an app for daily use. Design: `docs/design/prototype.html` (eight phone screens, six watch faces, Persian and English; simulated data analysed by the code below; rebuild with `python docs/design/build.py`). Analysis: `analysis/wearlab/daily.py`, described in [`docs/daily-analysis.md`](docs/daily-analysis.md). 
 
-![Today, Sleep and Trends on the phone, drawn from simulated data](docs/design/phone.png)
+![Today, an earlier day and Trends on the phone, drawn from simulated data](docs/design/phone.png)
 
-**v0.7 (built and tested on the PC; not yet run on the watch or phone):**
+**v0.8 (built and tested on the PC; not yet run on the watch or phone):**
 
 - *Watch:* all-day monitoring (steps and arm movement in hardware batches, heart rate/IBI continuously at night and one minute in ten by day, skin conductance, skin temperature, Health Services totals), restart after reboot, automatic checksum-verified sending, a glance with the day around the bezel, mood check, one question when heart rate rises without activity, last night, tile, complication. The research tools are under Menu > Research.
 - *Phone:* Today, Heart, Sleep, Activity, Mind, Trends, Research, Settings; Persian (RTL, Solar Hijri dates) and English; light and dark; password-encrypted backup and restore; sample data to look around. No account, no internet permission.
+- *New in 0.8:* earlier days (arrows, swipe, or from Trends), each judged only with what was known then; medication, coffee and notes in one tap on watch or phone, shown on the day ribbon; every entry can be corrected or deleted; when the watch last sent, and Get now.
 - *Not there yet:* sleep stages and SpO2 from Samsung Health, workouts with GPS, reminders, the read-only web view for iPhone. The sampling schedule is provisional until the battery test.
 
 ## Attention study (Phase 10 software)

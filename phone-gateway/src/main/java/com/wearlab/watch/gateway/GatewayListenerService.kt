@@ -18,6 +18,7 @@ import java.security.MessageDigest
 class GatewayListenerService : WearableListenerService() {
 
     override fun onMessageReceived(ev: MessageEvent) {
+        if (ev.path == TransferProtocol.PULLED) return com.wearlab.watch.phone.Repo.pulled(ev.data)
         if (ev.path != TransferProtocol.OFFER) return
         val (session, files) = TransferProtocol.parseOffer(ev.data)
         val dir = Store.dir(this, session)

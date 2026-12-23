@@ -95,7 +95,7 @@ def analyse(s: dict) -> dict:
     hrv = [D.night_hrv(x) for x in s["ibi"]]
     dur = [x and x["minutes"] for x in sleep]; T = n - 1
     band = D.hourly_band(hr, day, minute, T, steps)
-    i = slice(T * D.DAY, n * D.DAY)
+    i = slice(T * D.DAY, n * D.DAY); night_h = D.sleeping_hours(hr, day, minute, T, steps, asleep); waking = band.copy(); waking[night_h] = np.nan
     met = dict(rest_hr=rest, night_hr=nhr, hrv=hrv, skin_temp=s["skin"], sleep_min=dur, steps=[a["steps"] for a in acts])
     judged = {}
     for k, v in met.items():
@@ -110,7 +110,7 @@ def analyse(s: dict) -> dict:
     flag = [d for d in range(20, n) if D.several_signs(nhr[:d + 1], hrv[:d + 1], s["skin"][:d + 1])]
     return dict(simulated=True, now=NOW, days=n, today=dict(hr=[q(np.nanmean(hr[i][m:m + 5]) if np.isfinite(hr[i][m:m + 5]).any() else np.nan, 0) for m in range(0, D.DAY, 5)],
                 steps_h=[int(steps[i][h * 60:h * 60 + 60].sum()) for h in range(24)], band=[[q(a), q(b)] for a, b in band],
-                rises=D.unexplained_rises(hr[i], steps[i], band, minute[i], asleep[i]), unworn=[[int(a), int(b)] for a, b in D._runs(~s["worn"][i]) if a < NOW],
+                sleeping_hours=night_h, rises=D.unexplained_rises(hr[i], steps[i], waking, minute[i], asleep[i]), unworn=[[int(a), int(b)] for a, b in D._runs(~s["worn"][i]) if a < NOW],
                 coverage=round(100 * float(np.isfinite(hr[i][:NOW]).mean()))),
                 sleep=sleep, metrics={k: [q(v) for v in z] for k, z in met.items()}, judged={k: {a: (q(b, 2) if isinstance(b, float) else b) for a, b in z.items()} for k, z in judged.items()},
                 activity=acts, workouts=wk[-14:], load=load, load7=q(np.mean(load[-7:])), load28=q(np.mean(load[-28:])), hrv_trend=D.hrv_trend(hrv),

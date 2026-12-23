@@ -58,11 +58,11 @@ private fun Face(w: Words, modifier: Modifier = Modifier, draw: DrawScope.() -> 
 
 @Composable
 private fun T(s: String, size: Int, color: Color = Mute, weight: FontWeight = FontWeight.Normal, lines: Int = 1) =
-    Text(s, fontSize = size.sp, lineHeight = (size * 1.25f).sp, color = color, fontWeight = weight, textAlign = TextAlign.Center, maxLines = lines)
+    Text(s, fontSize = size.sp, lineHeight = (size * 1.25f).sp, color = color, fontWeight = weight, textAlign = TextAlign.Center, maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 
 @Composable
-private fun Pill(label: String, color: Color = Track, ink: Color = Color.White, modifier: Modifier = Modifier, onClick: () -> Unit) =
-    Box(modifier.heightIn(min = 40.dp).widthIn(min = 64.dp).clip(RoundedCornerShape(20.dp)).background(color).clickable(onClick = onClick).padding(horizontal = 8.dp), Alignment.Center) { T(label, 14, ink, FontWeight.Medium) }
+private fun Pill(label: String, color: Color = Track, ink: Color = Color.White, modifier: Modifier = Modifier, small: Boolean = false, onClick: () -> Unit) =
+    Box(modifier.heightIn(min = 40.dp).widthIn(min = 64.dp).clip(RoundedCornerShape(20.dp)).background(color).clickable(onClick = onClick).padding(horizontal = 8.dp), Alignment.Center) { T(label, if (small) 12 else 14, ink, FontWeight.Medium, if (small) 2 else 1) }
 
 fun DrawScope.dayRing(today: Map<Int, MinuteRow>, s: PhoneSummary?, now: Int, showNight: Boolean) {
     ring(0f, now.toFloat(), Track)
@@ -138,6 +138,30 @@ fun AskRise(w: Words, r: Daily.Rise?, onTag: (String) -> Unit, onLater: () -> Un
         Spacer(Modifier.height(8.dp))
         for (row in listOf(listOf("work" to w("کار", "Work"), "worry" to w("نگرانی", "Worry")), listOf("coffee" to w("قهوه", "Coffee"), "unsure" to w("نمی‌دانم", "Not sure"))))
             Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) { for ((k, t) in row) Pill(t, modifier = Modifier.width(70.dp)) { onTag(k) } }
+    }
+}
+
+/** One tap = saved with the time of the tap; a wrong tap can be taken back. A mark is an empty note to be filled in on the phone. */
+@Composable
+fun QuickLog(w: Words, meds: List<String>, onLog: (String, String?) -> com.wearlab.common.daily.DayEvent, onUndo: (com.wearlab.common.daily.DayEvent) -> Unit, onDone: () -> Unit) {
+    var saved by remember { mutableStateOf<Pair<com.wearlab.common.daily.DayEvent, String>?>(null) }; val haptic = LocalHapticFeedback.current
+    saved?.let { (e, label) ->
+        LaunchedEffect(e) { kotlinx.coroutines.delay(8_000); onDone() }
+        val c = java.util.Calendar.getInstance().apply { timeInMillis = e.utcMs }; val m = c[java.util.Calendar.HOUR_OF_DAY] * 60 + c[java.util.Calendar.MINUTE]
+        return Face(w, draw = { ring(0f, 1440f, Track); ring(maxOf(0f, m - 6f), m + 6f, Color.White) }) {
+            T(w("ثبت شد", "Saved"), 15); T(label, 20, Color.White, FontWeight.Bold); T(w.clock(m), 15, Color.White)
+            Spacer(Modifier.height(10.dp))
+            Pill(w("پس گرفتن", "Undo")) { onUndo(e); saved = null }
+        }
+    }
+    val items = (meds.take(2).map { Triple("med", it as String?, it) }.ifEmpty { listOf(Triple("med", null, w("دارو", "Med"))) }) + listOf(Triple("caffeine", null, w("قهوه", "Coffee")), Triple("note", null, w("نشانه", "Mark")))
+    Face(w, draw = { ring(0f, 1440f, Track) }) {
+        T(w("چه چیزی ثبت شود؟", "Log what?"), 16, Color.White, FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        for (row in items.chunked(2)) Row(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            for ((kind, name, label) in row) Pill(label, modifier = Modifier.width(70.dp), small = name != null) { saved = onLog(kind, name) to label; haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
+        }
+        T(w("نشانه را روی گوشی کامل کنید", "Fill in a mark on the phone"), 11)
     }
 }
 

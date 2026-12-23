@@ -105,11 +105,18 @@ def hourly_band(hr: np.ndarray, day: np.ndarray, minute: np.ndarray, today: int,
     return out
 
 
+def sleeping_hours(hr: np.ndarray, day: np.ndarray, minute: np.ndarray, today: int, steps: np.ndarray, asleep: np.ndarray) -> list[int]:
+    """Hours whose usual range comes mostly from sleep. It says nothing about being awake then, so a late evening is not a "rise"."""
+    m = (day < today) & (day >= today - RANGE_DAYS) & np.isfinite(hr) & (steps < 60)
+    return [h for h in range(24) if (k := m & (minute // 60 == h)).any() and asleep[k].mean() > 0.5]
+
+
 def unexplained_rises(hr: np.ndarray, steps: np.ndarray, band: np.ndarray, minute: np.ndarray, asleep: np.ndarray,
-                      min_len: int = 10, cooldown: int = 30, bridge: int = 12) -> list[dict]:
+                      min_len: int = 10, cooldown: int = 30, bridge: int = 12, min_above: float = 5.0) -> list[dict]:
     """Stretches >= 10 min above the own usual range with no walking during or in the 30 min before. By day the watch measures
     about one minute in ten, so unmeasured gaps of up to `bridge` minutes between two raised readings are joined.
-    The app asks what was going on; it does not call this stress."""
+    One minute in ten lies above a 90th percentile by definition, so the mean must exceed it by `min_above` bpm: without that,
+    an ordinary simulated day gave two to three alarms. The app asks what was going on; it does not call this stress."""
     recent = np.convolve(steps >= 60, np.ones(cooldown + 1), "full")[: len(steps)] > 0
     hi = band[minute // 60, 1]
     smooth = np.array([np.nanmean(hr[max(0, i - 2): i + 3]) if np.isfinite(hr[max(0, i - 2): i + 3]).any() else np.nan for i in range(len(hr))])
@@ -118,7 +125,8 @@ def unexplained_rises(hr: np.ndarray, steps: np.ndarray, band: np.ndarray, minut
     for a, b in _runs(~m):
         if 0 < a and b < len(m) and b - a <= bridge and free[a:b].all():
             m[a:b] = True
-    return [dict(start=int(minute[a]), minutes=int(b - a), above_bpm=round(float(np.nanmean(hr[a:b] - hi[a:b])), 1)) for a, b in _runs(m) if b - a >= min_len]
+    out = [dict(start=int(minute[a]), minutes=int(b - a), above_bpm=float(np.nanmean(hr[a:b] - hi[a:b]))) for a, b in _runs(m) if b - a >= min_len]
+    return [dict(r, above_bpm=round(r["above_bpm"], 1)) for r in out if r["above_bpm"] >= min_above]
 
 
 # ------------------------------------------------------------------------------------------------ activity

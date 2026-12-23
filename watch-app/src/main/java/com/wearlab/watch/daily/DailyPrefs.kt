@@ -9,6 +9,8 @@ import java.util.Locale
 /** What the phone last told the watch: language, plan, the wearer's own range by hour and last night in brief. */
 class PhoneSummary(j: JSONObject) {
     val lang: String? = j.optString("lang").ifEmpty { null }
+    /** Medication names used before (at most two), for one-tap logging. */
+    val meds: List<String> = j.optJSONArray("meds").let { a -> List(a?.length() ?: 0) { a!!.getString(it) } }
     val prompts = j.optBoolean("prompts", true)
     val plan = j.optJSONObject("plan")?.let { DailyPlan(it.optBoolean("night", true), it.optBoolean("day", true)) } ?: DailyPlan()
     val band: Array<DoubleArray?> = Array(24) { h -> j.optJSONArray("band")?.optJSONArray(h)?.let { doubleArrayOf(it.getDouble(0), it.getDouble(1)) } }

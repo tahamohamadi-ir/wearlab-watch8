@@ -37,6 +37,8 @@ class ShotsTest(private val face: String, private val lang: String) {
                 "glance_off" -> Glance(w, DailyUi(), null, now, ms, "d", {}, {})
                 "mood" -> MoodCheck(w, {}, {})
                 "ask" -> AskRise(w, u.rise, {}, {})
+                "log" -> QuickLog(w, emptyList(), { _, _ -> DayEvent(0, "log", "{}") }, {}, {})
+                "log_meds" -> QuickLog(w, listOf("Ritalin 10", "Vitamin D"), { _, _ -> DayEvent(0, "log", "{}") }, {}, {})
                 "night" -> Night(w, s)
                 "night_none" -> Night(w, null)
             }
@@ -44,5 +46,5 @@ class ShotsTest(private val face: String, private val lang: String) {
         rule.onRoot().captureRoboImage("build/shots/$face-$lang.png")
     }
 
-    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun all() = listOf("glance", "glance_new", "glance_off", "mood", "ask", "night", "night_none").flatMap { f -> listOf("fa", "en").map { arrayOf(f, it) } } }
+    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun all() = listOf("glance", "glance_new", "glance_off", "mood", "ask", "log", "log_meds", "night", "night_none").flatMap { f -> listOf("fa", "en").map { arrayOf(f, it) } } }
 }

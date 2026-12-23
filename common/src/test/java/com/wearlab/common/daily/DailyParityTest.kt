@@ -62,6 +62,7 @@ class DailyParityTest {
     @Test fun bandRisesAndTapestry() {
         val b = exp.getJSONArray("band")
         for (h in 0 until 24) for (k in 0..1) assertEquals(b.getJSONArray(h).getDouble(k), rep.band[h]!![k], 0.051)
+        exp.getJSONArray("sleeping_hours").let { a -> assertEquals(List(a.length()) { a.getInt(it) }, rep.sleepingHours.sorted()); assertTrue(a.length() in 4..9) }
         val r = exp.getJSONArray("rises"); assertEquals(r.length(), rep.rises.size)
         r.getJSONObject(0).let { assertEquals(it.getInt("start"), rep.rises[0].start); assertEquals(it.getInt("minutes"), rep.rises[0].minutes); assertEquals(it.getDouble("above_bpm"), rep.rises[0].aboveBpm, 0.051) }
         val t = exp.getJSONArray("tapestry")

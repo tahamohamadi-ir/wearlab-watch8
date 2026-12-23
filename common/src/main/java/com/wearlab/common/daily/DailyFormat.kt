@@ -34,7 +34,23 @@ data class MinuteRow(
 class BeatRun(val start: Long, val ibi: IntArray)
 
 /** Something said or done by the wearer (mood check, answer to a question) or by the app. [json] is one JSON object. */
-data class DayEvent(val utcMs: Long, val type: String, val json: String)
+data class DayEvent(val utcMs: Long, val type: String, val json: String) {
+    /** Segments are never edited: taking something back is a new record that names the old one. */
+    fun gone(nowMs: Long) = DayEvent(nowMs, GONE, """{"of":$utcMs,"kind":"$type"}""")
+
+    companion object {
+        const val GONE = "gone"
+        /** Medication, caffeine or a note: {"kind":"med|caffeine|note","name":..,"text":..}; the time is when it happened. */
+        const val LOG = "log"
+        private val REF = Regex("\"of\":(\\d+),\"kind\":\"(\\w+)\"")
+
+        /** Without the records that were taken back, in whatever order they arrived. */
+        fun live(all: List<DayEvent>): List<DayEvent> {
+            val gone = all.filter { it.type == GONE }.mapNotNull { e -> REF.find(e.json)?.let { it.groupValues[1].toLong() to it.groupValues[2] } }.toSet()
+            return all.filter { it.type != GONE && (it.utcMs to it.type) !in gone }
+        }
+    }
+}
 
 /** A running total for one calendar day from another source, e.g. Health Services calories. The latest value wins. */
 data class DayTotal(val date: String, val key: String, val value: Double)
