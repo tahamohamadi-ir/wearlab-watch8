@@ -8,11 +8,13 @@ import com.samsung.android.service.health.tracking.data.PpgType
 import com.samsung.android.service.health.tracking.data.ValueKey
 import com.wearlab.watch.core.time.Timebase
 import com.wearlab.watch.sensor.api.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** One output row of a DataPoint; HR/IBI turns one DataPoint into one row per heartbeat. */
 class Row(val values: DoubleArray, val quality: Int? = null, val tsShiftNs: Long = 0)
@@ -29,9 +31,19 @@ class SamsungTrackerAdapter(
     private val ppgTypes: Set<PpgType>?,
     override val channels: List<String>,
     private val plotIndex: Int = 0,
-    override val silenceTimeoutSec: Int? = null,
+    override val batched: Boolean = false,
     private val extract: (DataPoint) -> List<Row>,
 ) : SensorAdapter {
+
+    @Volatile private var active: HealthTracker? = null
+    @Volatile private var flushed: CompletableDeferred<Unit>? = null
+
+    override suspend fun flush(timeoutMs: Long): Boolean {
+        val t = active ?: return false
+        val done = CompletableDeferred<Unit>().also { flushed = it }
+        if (!runCatching { t.flush() }.getOrDefault(false)) return false
+        return withTimeoutOrNull(timeoutMs) { done.await() } != null
+    }
 
     override fun plotValue(values: DoubleArray) = values.getOrElse(plotIndex) { Double.NaN }
 
@@ -58,19 +70,23 @@ class SamsungTrackerAdapter(
                     trySend(
                         SensorSample(
                             type, seq++, utc, Timebase.utcToMonoNs(utc, nowMono, nowUtc), utc,
-                            channels, row.values, row.quality,
+                            channels, row.values, row.quality, nowMono,
                         ),
                     )
                 }
             }
 
-            override fun onFlushCompleted() {}
+            override fun onFlushCompleted() { flushed?.complete(Unit) }
 
             override fun onError(error: HealthTracker.TrackerError) {
                 close(IllegalStateException("Tracker error: $error"))
             }
         })
-        awaitClose { t.unsetEventListener() }
+        active = t
+        awaitClose {
+            active = null
+            t.unsetEventListener()
+        }
     }.buffer(Channel.UNLIMITED) // never drop at the adapter: SDK delivers bursts larger than the default 64 slots
 
     companion object {
@@ -80,7 +96,7 @@ class SamsungTrackerAdapter(
         fun ppg(c: Context) = SamsungTrackerAdapter(
             c, SensorType.PPG, HealthTrackerType.PPG_CONTINUOUS,
             setOf(PpgType.GREEN, PpgType.IR, PpgType.RED),
-            listOf("green", "green_status", "ir", "ir_status", "red", "red_status"), plotIndex = 2, silenceTimeoutSec = 10,
+            listOf("green", "green_status", "ir", "ir_status", "red", "red_status"), plotIndex = 2, batched = true,
         ) {
             one(
                 d(it.getValue(ValueKey.PpgSet.PPG_GREEN)), d(it.getValue(ValueKey.PpgSet.GREEN_STATUS)),
@@ -91,7 +107,7 @@ class SamsungTrackerAdapter(
         }
 
         fun eda(c: Context) = SamsungTrackerAdapter(
-            c, SensorType.EDA, HealthTrackerType.EDA_CONTINUOUS, null, listOf("skin_conductance_uS", "status"), silenceTimeoutSec = 15,
+            c, SensorType.EDA, HealthTrackerType.EDA_CONTINUOUS, null, listOf("skin_conductance_uS", "status"), batched = true,
         ) {
             val st = it.getValue(ValueKey.EdaSet.STATUS)
             one(d(it.getValue(ValueKey.EdaSet.SKIN_CONDUCTANCE)), d(st), q = st)
@@ -104,7 +120,7 @@ class SamsungTrackerAdapter(
          */
         fun hrIbi(c: Context) = SamsungTrackerAdapter(
             c, SensorType.HR_IBI, HealthTrackerType.HEART_RATE_CONTINUOUS, null,
-            listOf("hr", "hr_status", "ibi_ms", "ibi_status", "ibi_index", "ibi_n"), silenceTimeoutSec = 15,
+            listOf("hr", "hr_status", "ibi_ms", "ibi_status", "ibi_index", "ibi_n"), batched = true,
         ) {
             val hr = d(it.getValue(ValueKey.HeartRateSet.HEART_RATE))
             val hrSt = it.getValue(ValueKey.HeartRateSet.HEART_RATE_STATUS)
@@ -121,7 +137,7 @@ class SamsungTrackerAdapter(
         }
 
         private fun skin(c: Context, type: SensorType, tracker: HealthTrackerType) = SamsungTrackerAdapter(
-            c, type, tracker, null, listOf("object_c", "ambient_c"),
+            c, type, tracker, null, listOf("object_c", "ambient_c"), batched = true,
         ) {
             one(
                 d(it.getValue(ValueKey.SkinTemperatureSet.OBJECT_TEMPERATURE)),

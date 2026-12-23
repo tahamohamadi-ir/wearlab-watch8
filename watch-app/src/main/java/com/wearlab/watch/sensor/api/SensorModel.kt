@@ -31,6 +31,8 @@ class SensorSample(
     val channels: List<String>,
     val values: DoubleArray,
     val quality: Int? = null,
+    /** When the app received it (monotonic); minus [monoNs] = how long it waited in a batch. */
+    val rxMonoNs: Long = monoNs,
 )
 
 data class SensorConfig(val rateHz: Float = 50f)
@@ -39,8 +41,11 @@ interface SensorAdapter {
     val type: SensorType
     val channels: List<String>
 
-    /** A continuous tracker that delivers nothing for this long is considered stalled and is restarted. */
-    val silenceTimeoutSec: Int? get() = null
+    /** Sources that deliver in batches while the display is off and support [flush]. */
+    val batched: Boolean get() = false
+
+    /** Asks for samples still waiting on the sensor side; true once they have been delivered. */
+    suspend fun flush(timeoutMs: Long = 5_000): Boolean = true
 
     suspend fun availability(): Availability
 

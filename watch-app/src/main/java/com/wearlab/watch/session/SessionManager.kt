@@ -4,8 +4,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.SystemClock
+import com.wearlab.watch.BuildConfig
 import com.wearlab.watch.InspectorService
+import com.wearlab.watch.acquisition.StallPolicy
 import com.wearlab.watch.acquisition.StreamSnapshot
 import com.wearlab.watch.acquisition.StreamStats
 import com.wearlab.watch.core.diagnostics.DeviceInfo
@@ -154,7 +157,7 @@ class SessionManager(private val context: Context, private val store: SessionSto
             val batt0 = DeviceInfo.batteryPercent(app)
             val metadata = JSONObject().apply {
                 put("participant_id", p.participantId); put("session_id", id); put("protocol_id", protocolId)
-                put("device", DeviceInfo.toJson(app)); put("research_app_version", "0.4.0")
+                put("device", DeviceInfo.toJson(app)); put("research_app_version", BuildConfig.VERSION_NAME)
                 put("start_utc_ns", startUtc.toString()); put("start_monotonic_ns", startMono.toString())
                 put("battery_start", batt0 ?: JSONObject.NULL)
                 put("sampling_configuration", JSONObject().apply {
@@ -162,7 +165,8 @@ class SessionManager(private val context: Context, private val store: SessionSto
                     put("mode", if (cfg.continuous) "continuous" else "periodic")
                     put("total_min", cfg.totalMin); put("interval_min", cfg.intervalMin)
                     put("window_sec", cfg.effectiveWindowSec); put("planned_windows", cfg.windowCount)
-                    put("keep_screen_on", cfg.keepScreenOn)
+                    put("keep_screen_on", cfg.keepScreenOn); put("flush_sec", cfg.flushSec)
+                    put("background_sensor_permission", app.checkSelfPermission("android.permission.BODY_SENSORS_BACKGROUND") == PackageManager.PERMISSION_GRANTED)
                     put("sensors", JSONArray(cfg.sensors.sorted()))
                 })
                 put("protocol_metadata", JSONObject(p.metadata as Map<*, *>))
@@ -275,13 +279,21 @@ class SessionManager(private val context: Context, private val store: SessionSto
                             event("sensor_start", s.type.name)
                             var restarts = 0
                             try {
-                                // Watchdog: the Samsung trackers can stall silently (screen off / sensor service pause).
+                                val policy = StallPolicy(cfg.flushSec, if (s.adapter.batched) StallPolicy.DEFAULT_RESTART_SEC else 0)
                                 while (true) {
                                     s.lastRx = Timebase.monotonicNs()
+                                    var lastFlush = s.lastRx
+                                    var lastBatchRx = 0L
                                     val job = launch {
                                         try {
                                             s.adapter.samples(SensorConfig(cfg.rateHz)).collect { x ->
                                                 s.lastRx = Timebase.monotonicNs()
+                                                // First (oldest) sample of a delivery that waited: documents the batching.
+                                                if (s.adapter.batched && x.rxMonoNs != lastBatchRx) {
+                                                    lastBatchRx = x.rxMonoNs
+                                                    val waitedMs = (x.rxMonoNs - x.monoNs) / 1_000_000L
+                                                    if (waitedMs > 5_000) event("batch", "${s.type} oldest_waited_ms=$waitedMs")
+                                                }
                                                 if (s.queue.trySend(Item(k, x)).isSuccess) s.enqueued.incrementAndGet()
                                                 else if (s.dropped.getAndIncrement() == 0L) event("buffer_overflow", s.type.name)
                                             }
@@ -292,16 +304,24 @@ class SessionManager(private val context: Context, private val store: SessionSto
                                             errors.put("${s.type} (window $k): ${s.error}"); event("sensor_error", "${s.type}: ${s.error}")
                                         }
                                     }
-                                    val limitNs = (s.adapter.silenceTimeoutSec ?: 0) * 1_000_000_000L
                                     while (job.isActive) {
                                         delay(1000)
-                                        if (limitNs > 0 && Timebase.monotonicNs() - s.lastRx > limitNs) {
-                                            event("tracker_silent", "${s.type} no data for ${(Timebase.monotonicNs() - s.lastRx) / 1_000_000_000L}s")
-                                            job.cancelAndJoin()
+                                        if (!s.adapter.batched) continue
+                                        val now = Timebase.monotonicNs()
+                                        when (policy.decide(now - s.lastRx, now - lastFlush)) {
+                                            StallPolicy.Action.NONE -> Unit
+                                            StallPolicy.Action.FLUSH -> {
+                                                lastFlush = now
+                                                if (!s.adapter.flush()) event("flush_failed", s.type.name)
+                                            }
+                                            StallPolicy.Action.RESTART -> {
+                                                event("tracker_silent", "${s.type} no data for ${(now - s.lastRx) / 1_000_000_000L}s")
+                                                job.cancelAndJoin()
+                                            }
                                         }
                                     }
-                                    // Reached only when the collector ended by itself (error / stall): retry a few times per window.
-                                    if (limitNs == 0L || ++restarts > 500) break
+                                    // Reached only when the collector ended by itself (error) or was restarted above.
+                                    if (!s.adapter.batched || ++restarts > 500) break
                                     s.restarts.incrementAndGet()
                                     event("tracker_restart", "${s.type} restart #$restarts")
                                     delay(2000)
@@ -322,6 +342,12 @@ class SessionManager(private val context: Context, private val store: SessionSto
                         if (tick % 20 == 0) { val m = Timebase.monotonicNs(); val u = Timebase.utcNs(); event("clock_sync", "utc_minus_mono_ns=${u - m}", m, u) }
                         drainMarks()
                         if (++tick % 10 == 0) store.writeJson(File(dir, "manifest.json"), manifest("RUNNING", null, null, false))
+                    }
+                    if (cfg.flushSec > 0) {
+                        // Without this the last batch (up to ~40 s in session 006) is lost when the listener is removed.
+                        val ok = streams.filter { it.adapter.batched }.map { st -> async { st.type to st.adapter.flush() } }.awaitAll()
+                        ok.filter { !it.second }.forEach { event("flush_failed", "${it.first} at window end") }
+                        delay(500) // let the delivered samples pass through the collectors
                     }
                     collectors.forEach { it.cancelAndJoin() }
                     // Completeness record: a stream with zero samples in a window (e.g. GPS indoors) must be visible.

@@ -1,9 +1,26 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
 }
 
+// One stable key for debug and release of both apps: an update never forces an uninstall (which would erase the data) and
+// the Data Layer only connects apps with the same signature. The key lives outside the repo; see docs/signing.md.
+val signing = Properties().apply {
+    File(System.getProperty("user.home"), ".wearlab/keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+
 android {
+    if (signing.containsKey("storeFile")) {
+        val stable = signingConfigs.create("stable") {
+            storeFile = File(signing.getProperty("storeFile"))
+            storePassword = signing.getProperty("storePassword")
+            keyAlias = signing.getProperty("keyAlias")
+            keyPassword = signing.getProperty("storePassword")
+        }
+        buildTypes.configureEach { signingConfig = stable }
+    }
     namespace = "com.wearlab.watch.gateway"
     compileSdk = 35
     defaultConfig {

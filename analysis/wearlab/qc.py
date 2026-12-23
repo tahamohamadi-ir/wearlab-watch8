@@ -1,7 +1,7 @@
 """Automatic data-quality control of one session: per-stream health table + a list of concrete issues.
 
 Every issue carries severity, plain-language message, the numbers behind it and what to do about it. The rules encode
-problems actually met on the Watch8 (screen-off tracker stalls, charger, off-wrist, GPS without fix); thresholds are provisional.
+problems actually met on the Watch8 (tracker restarts, charger, off-wrist, GPS without fix); thresholds are provisional.
 """
 from __future__ import annotations
 
@@ -86,23 +86,23 @@ def session_qc(bronze_dir: Path, silver_dir: Path, windows: pd.DataFrame) -> dic
         elif (h["missing_pct"] or 0) > 10:
             sev = "error" if h["missing_pct"] > 30 else "warn"
             issues.append(issue(sev, "MISSING", f"{n}: {h['missing_pct']}% of the recording time has no samples (longest gap {h['max_gap_s']} s).",
-                                "See the stall / screen findings below." if n in ("PPG", "HR_IBI", "EDA") else "", stream=n, missing_pct=h["missing_pct"]))
+                                "See the tracker-restart finding, if any." if n in ("PPG", "HR_IBI", "EDA") else "", stream=n, missing_pct=h["missing_pct"]))
     for n, lo, label in (("EDA", 80, "EDA"), ("HR_IBI", 50, "heart rate"), ("PPG", 90, "PPG")):
         h = H.get(n)
         if h and h["samples"] and h["valid_pct"] is not None and h["valid_pct"] < lo:
             issues.append(issue("warn", "LOW_VALID", f"Only {h['valid_pct']}% of {label} samples carry a valid device status (need >= {lo}%).",
                                 "Tighten the strap, keep the arm still, wait for the sensor to settle.", stream=n, status=h["status"]))
 
-    # --- tracker stalls (Samsung trackers throttle when the display is off)
+    # --- tracker restarts. App versions before 0.6 restarted a tracker after 10-15 s of silence, although with the display
+    # off the SDK simply delivers in batches: the restart itself discarded the waiting data.
     silent = ev[ev["event"] == "tracker_silent"] if len(ev) else ev
     if len(silent):
-        sysd = streams.get("SYSTEM")
-        screen_off = float((sysd["screen_interactive"] == 0).mean() * 100) if sysd is not None and len(sysd) else None
         who = sorted({str(d).split()[0] for d in silent["detail"]})
-        issues.append(issue("warn", "TRACKER_STALL", f"{', '.join(who)} stalled {len(silent)} times" +
-                            (f"; the display was off {screen_off:.0f}% of the time." if screen_off is not None else "."),
-                            "Record physiology with 'Keep screen on' (Schedule screen or protocol keep_screen_on).",
-                            stalls=len(silent), screen_off_pct=screen_off))
+        old = _version(meta.get("research_app_version")) < (0, 6)
+        issues.append(issue("warn", "TRACKER_STALL",
+                            f"{', '.join(who)} restarted {len(silent)} times" + (" by the app itself (bug before v0.6), which discarded batched data." if old else " after a long silence."),
+                            "Not recoverable; record again with app v0.6 or later." if old else "Check Health Platform Developer mode and the background sensor permission.",
+                            stalls=len(silent), app_bug=old))
 
     # --- context: charger / off-wrist / battery
     sysd = streams.get("SYSTEM")
@@ -140,6 +140,13 @@ def session_qc(bronze_dir: Path, silver_dir: Path, windows: pd.DataFrame) -> dic
     issues.sort(key=lambda i: SEVERITY_ORDER[i["severity"]])
     return dict(health=health, issues=issues, yields=yields, status=manifest.get("status"), battery=_battery(sysd),
                 duration_s=float(max((d["t_s"].max() for d in streams.values() if len(d)), default=0) - min((d["t_s"].min() for n, d in streams.items() if len(d) and n not in ("OFFBODY", "STEPS")), default=0)))
+
+
+def _version(v) -> tuple[int, ...]:
+    try:
+        return tuple(int(x) for x in str(v).split(".")[:2])
+    except ValueError:
+        return (0, 0)
 
 
 def _battery(sysd):

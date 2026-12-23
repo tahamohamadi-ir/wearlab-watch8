@@ -49,8 +49,10 @@ data class ScheduleConfig(
     val windowSec: Int,
     val sensors: Set<String>,
     val rateHz: Float,
-    /** Keeps the display on while recording: Samsung HR/EDA/PPG trackers stall in bursts when it is off. */
+    /** Keeps the display on while recording (needed by on-screen tasks). */
     val keepScreenOn: Boolean = false,
+    /** Ask batching trackers for their pending samples this often; 0 = never (experiments only). */
+    val flushSec: Int = com.wearlab.watch.acquisition.StallPolicy.DEFAULT_FLUSH_SEC,
 ) {
     val continuous get() = intervalMin <= 0
     val totalSec get() = totalMin * 60

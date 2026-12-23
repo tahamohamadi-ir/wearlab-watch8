@@ -30,7 +30,9 @@ ECG (on-demand, needs finger on electrode) not tested yet.
 - Phone transfer: Watch -> phone -> PC, 6/6 sessions (28 MB) checksum-verified end to end. Bluetooth Data Layer without compression ~20 KB/s; with gzip ~5x faster.
 - The "phone" used as gateway reports model SM-N975F, Android 12.
 
-## Finding: Samsung trackers need the display on (2026-10-10, sessions 007-009, same wearer, 5 min, 100 Hz)
+## RETRACTED: "Samsung trackers need the display on" (2026-10-10, sessions 007-009)
+
+> Wrong conclusion, kept for the record. See the correction at the end of this file.
 
 | Condition | PPG | EDA | HR/IBI | `tracker_silent` events |
 |---|---|---|---|---|
@@ -42,3 +44,18 @@ ECG (on-demand, needs finger on electrode) not tested yet.
 - A `SCREEN_DIM_WAKE_LOCK` from the foreground service did **not** keep the display on (Wear OS 6): `screen_interactive` stayed 0. The activity flag `FLAG_KEEP_SCREEN_ON` did.
 - Consequence: for physiology, record with the recording screen on ("Keep screen on" in the Schedule screen; costs battery). Motion/environment streams (ACC, GYRO, MAG, BARO, light, steps, GPS) are unaffected by the display and stay clean with the screen off.
 - Capture-window design: windows should be short enough that holding the screen on is affordable; the display is released between windows.
+
+## Correction 2026-12-23: the watchdog, not the display
+
+| Session | Display off | Watchdog (10-15 s restart) | HR gaps > 5 s | Last HR of 300 s |
+|---|---|---|---|---|
+| 006 | 87 % | not yet built | 0 | 260 s |
+| 007 | 94 % | active | 4 | 209 s |
+| 008 | 94 % | active | 1 (69 s) | 102 s |
+| 009 | 0 % | never triggered | 0 | 300 s |
+
+- 006 has the display off and no gap inside the recording, so "display off = data loss" is false. What 007/008 have in common is the watchdog.
+- Hypothesis: with the display off the SDK delivers in batches. Restarting the tracker drops the waiting batch; the missing last ~40 s of 006 and ~30 s of 003 are a batch that was never flushed before the listener was removed.
+- The confound: 007-009 changed the display and the watchdog's behaviour together, and 006 was not used as the control it already was.
+- Also missing until v0.6: `BODY_SENSORS_BACKGROUND` was never requested.
+- Test (pending): `SCREENOFF_TEST` with/without the permission x with/without flush, analysed by `analysis/preprocessing/screenoff_report.py`.

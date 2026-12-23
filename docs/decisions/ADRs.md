@@ -9,4 +9,4 @@
 - ADR-008 Capability-first: sensor availability is read from the device, never hardcoded.
 - ADR-009 Package-per-concern inside the watch app; a second module (`common`) only for what two apps truly share (transfer protocol).
 - ADR-010 A transfer is only ACKNOWLEDGED after the receiver recomputes SHA-256 from received bytes; the source is never deleted automatically.
-- ADR-011 Stalled continuous trackers are restarted by a watchdog and every restart/silence is recorded as an event (no silent loss).
+- ADR-011 (revised v0.6) Silence from a batching tracker is normal: ask for the batch with flush() first, restart only after 10 min. Every restart, failed flush and late batch is recorded as an event.

@@ -54,11 +54,12 @@ class QcTests(unittest.TestCase):
     def test_off_body(self):
         self.assertIn("OFF_BODY", codes(self.qc(worn=False)))
 
-    def test_tracker_stall_event_points_to_screen_setting(self):
+    def test_restarts_of_old_app_versions_are_reported_as_app_bug(self):
         ev = [{"utc_ns": 0, "monotonic_ns": 0, "session_offset_ns": 10**10, "event": "tracker_silent", "detail": "HR_IBI no data for 15s"}]
         q = self.qc(events=ev)
         i = next(i for i in q["issues"] if i["code"] == "TRACKER_STALL")
-        self.assertIn("Keep screen on", i["action"])
+        self.assertTrue(i["evidence"]["app_bug"])
+        self.assertIn("v0.6", i["action"])
 
     def test_vigorous_motion_flagged(self):
         self.assertIn("MOTION", codes(self.qc(still=False)))

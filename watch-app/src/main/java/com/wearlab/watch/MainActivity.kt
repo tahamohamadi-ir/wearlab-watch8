@@ -44,7 +44,17 @@ class MainActivity : ComponentActivity() {
     private var syncing by mutableStateOf(false)
 
     private val permLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-        scan()
+        requestBackgroundSensors()
+    }
+
+    private val backgroundLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { scan() }
+
+    /** Android only grants background sensor access in a second, separate request after the foreground one. */
+    private fun requestBackgroundSensors() {
+        val bg = Manifest.permission.BODY_SENSORS_BACKGROUND
+        val fg = checkSelfPermission(Manifest.permission.BODY_SENSORS) == PackageManager.PERMISSION_GRANTED
+        if (android.os.Build.VERSION.SDK_INT >= 33 && fg && checkSelfPermission(bg) != PackageManager.PERMISSION_GRANTED) backgroundLauncher.launch(bg)
+        else scan()
     }
 
     private fun permissionState() = wanted.associateWith {
@@ -65,17 +75,22 @@ class MainActivity : ComponentActivity() {
         store = SessionStore(this)
         val mgr = InspectorRuntime.sessions ?: SessionManager(applicationContext, store).also { InspectorRuntime.sessions = it }
         // Automation hook for tests: `am start ... --es start_study ATTENTION_DEMO` opens the study screen and runs it.
-        val startStudy = intent.getStringExtra("start_study")
+        val startStudy = intent.getStringExtra("start_study").takeIf { BuildConfig.DEBUG }
         val startRoute = if (startStudy != null) "study" else "home"
         val study = com.wearlab.watch.study.StudyRunner(applicationContext, store, mgr) { InspectorRuntime.adapters(this) }
         schedule = ScheduleStore.load(this, defaults("BASELINE_REST_V2"))
         startStudy?.let { study.start(it) }
+        // Same hook for unattended recordings: `--es start_session SCREENOFF_TEST --ei flush 0 --ei minutes 10`
+        intent.getStringExtra("start_session").takeIf { BuildConfig.DEBUG && savedInstanceState == null }?.let { name ->
+            val d = defaults(name)
+            mgr.start(d.copy(flushSec = intent.getIntExtra("flush", d.flushSec), totalMin = intent.getIntExtra("minutes", d.totalMin)), InspectorRuntime.adapters(this))
+        }
         lifecycleScope.launch(Dispatchers.IO) {
             store.recoverInterrupted()
             sessionList = store.list()
         }
         val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) permLauncher.launch(missing.toTypedArray()) else scan()
+        if (missing.isNotEmpty()) permLauncher.launch(missing.toTypedArray()) else requestBackgroundSensors()
 
         val actions = AppActions(
             onStartSensor = { a, c -> InspectorRuntime.start(this, a, c) },
