@@ -126,6 +126,10 @@ Read-only, no dependencies, bound to loopback only (the data are health and loca
 - **Attention study:** Stroop / CPT / EMA summary tiles on the session page.
 - Run on the 10 real sessions recorded so far it reproduces every problem found by hand during development: the dropped PPG bursts (001), the CPU-suspend ACC loss (002), tracker restarts (007, 008), a session on the charger (005).
 
+## Everyday app (in progress)
+
+The next step turns the logger into an app for daily use. Design: `docs/design/prototype.html` (eight phone screens, six watch faces, Persian and English; simulated data analysed by the code below; rebuild with `python docs/design/build.py`). Analysis: `analysis/wearlab/daily.py`, described in [`docs/daily-analysis.md`](docs/daily-analysis.md). Not yet on the devices.
+
 ## Attention study (Phase 10 software)
 
 `Home -> Attention study` runs, on the watch itself and inside a normal recording session: EMA (8 items, 0-10) -> 2 min rest -> **Stroop** (3 min) -> rest -> **CPT** (3 min) -> rest -> EMA. Running the tasks on the same device as the sensors means every stimulus, answer and phase boundary is stamped on the same monotonic clock - no cross-device synchronization error to estimate.
@@ -143,7 +147,7 @@ pip install -r analysis/requirements.txt
 cd analysis
 python -m wearlab.pipeline <session_dir> [<session_dir> ...] --out data --tz 3.5   # bronze + silver + gold
 python -m wearlab.report data                                                       # data/report.html
-python -m unittest discover -s tests                                                # 44 tests: synthetic signals with known answers, QC rules, dashboard API
+python -m unittest discover -s tests                                                # 61 tests: synthetic signals with known answers, QC rules, dashboard API
 ```
 
 | Layer | Content |
