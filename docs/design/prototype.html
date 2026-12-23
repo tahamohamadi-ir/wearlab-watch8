@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WearLab app prototype</title>
+<meta name="claude:search" content="Interactive design prototype of a personal health app for a phone and a round watch. The day runs down the screen as one vertical ribbon of sleep, heart rate, activity and mood that can be scrubbed. Persian and English, simulated data, light and dark.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--desk:light-dark(#0b3b45,#061c22);--deskink:#eaf5f5;--deskmute:#a9c9cc;
+--bg:light-dark(#ffffff,#0f2027);--ink:light-dark(#10272e,#e9f1f2);--mute:light-dark(#54696f,#9db3b8);
+--line:light-dark(#dbe5e7,#24383f);--band:light-dark(#d3e6e8,#21434b);--soft:light-dark(#eff5f6,#172c34);
+--sleep:light-dark(#4a55b8,#7a88e0);--act:light-dark(#00958c,#00a3a3);--mood:light-dark(#b9770e,#b8901f);--out:light-dark(#a3164a,#e0455e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--desk);color:var(--deskink);font:16px/1.6 Vazirmatn,Tahoma,"Segoe UI",sans-serif;overflow-x:clip}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;min-height:44px;padding:0 14px}
+:focus-visible{outline:3px solid var(--mood);outline-offset:2px;border-radius:6px}
+.top{max-width:1180px;margin:auto;padding:22px 20px 8px;display:flex;flex-wrap:wrap;gap:10px 26px;align-items:center}
+.top h1{font-size:24px;line-height:1.2;font-weight:800;margin:0;flex:1 1 220px}
+.seg{display:flex;background:#ffffff1c;border-radius:12px}.seg button{border-radius:12px;font-size:15px}
+.seg button[aria-pressed=true]{background:#eaf5f5;color:#0b3b45;font-weight:700}
+.stage{max-width:1180px;margin:auto;padding:14px 20px 48px;display:grid;grid-template-columns:minmax(0,410px) minmax(0,1fr);gap:32px 64px;align-items:start}
+.phone{background:var(--bg);color:var(--ink);border-radius:34px;overflow:hidden;height:min(860px,calc(100vh - 120px));min-height:640px;display:flex;flex-direction:column;box-shadow:0 24px 60px #0006}
+.scr{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:18px 18px 28px}
+.scr h2{font-size:26px;line-height:1.25;font-weight:800;margin:2px 0 6px;text-wrap:balance}
+.date{color:var(--mute);font-size:14px}.sub{margin:0 0 14px;color:var(--mute);font-size:15px;line-height:1.7}
+h3{font-size:17px;font-weight:700;margin:26px 0 6px}
+nav{display:flex;border-top:1px solid var(--line);background:var(--bg);padding:4px 6px 8px}
+nav button{flex:1;padding:4px 2px;font-size:13px;color:var(--mute);display:grid;justify-items:center;gap:1px}
+nav button[aria-current=page]{color:var(--ink);font-weight:700}nav svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.read{position:sticky;top:-18px;z-index:2;background:var(--bg);margin:0 -18px;padding:10px 18px;border-bottom:1px solid var(--line);display:flex;gap:16px;align-items:baseline}
+.read b{font-size:34px;font-weight:300;line-height:1.1;min-width:2.1ch;font-variant-numeric:tabular-nums}.read b.o{color:var(--out);font-weight:500}
+.read .t{font-weight:700;font-variant-numeric:tabular-nums}.read span{font-size:14px;color:var(--mute);line-height:1.45}.read div{flex:1}
+.rib{display:block;width:100%;touch-action:pan-y;cursor:ns-resize;margin-top:6px}
+svg text{font-family:inherit;fill:var(--mute);font-size:13px}svg .k{fill:var(--ink);font-weight:500}
+.m{padding:13px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:baseline}
+.m .n{font-weight:500}.m .v{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums}.m .v small{font-size:13px;font-weight:400;color:var(--mute)}
+.m .s{color:var(--mute);font-size:13px;grid-column:1/-1}.rg{grid-column:1/-1;height:14px;position:relative;margin:4px 0}
+.rg::before{content:"";position:absolute;inset:6px 0 auto;height:2px;background:var(--line)}
+.rg i{position:absolute;top:2px;height:10px;border-radius:5px;background:var(--band)}
+.rg u{position:absolute;top:0;width:14px;height:14px;border-radius:50%;background:var(--ink);border:2px solid var(--bg);margin-inline-start:-7px}.rg u.o{background:var(--out)}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mute);margin:8px 0 0}.key i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-inline-end:6px;vertical-align:-1px}
+.reg{display:grid;gap:5px;margin-top:8px}.reg div{display:grid;grid-template-columns:5.2em minmax(0,1fr);align-items:center;font-size:13px;color:var(--mute)}
+.reg p{margin:0;height:12px;position:relative;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}
+.reg i{position:absolute;inset-block:1px;border-radius:5px;background:var(--sleep)}
+.stub{padding:60px 8px;text-align:center;color:var(--mute)}
+.side h2{font-size:30px;line-height:1.2;font-weight:800;margin:6px 0 4px}.side>p{color:var(--deskmute);margin:0 0 22px;max-width:60ch}
+.w{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:30px 34px}
+.w figure{margin:0;text-align:center}.w figcaption{margin-top:12px;font-size:15px;line-height:1.5}.w figcaption span{display:block;color:var(--deskmute);font-size:14px}
+.face{width:min(88%,220px);aspect-ratio:1;border-radius:50%;background:#000;margin:auto;box-shadow:0 0 0 9px #24343a,0 0 0 11px #0b161a;display:grid;place-items:center;overflow:hidden}
+.face svg{width:100%;height:100%;display:block}.face text{fill:#9db3b8}.face .big{fill:#fff}
+.w{padding-bottom:28px}.note{margin-top:40px;padding-top:16px;border-top:1px solid #ffffff33;color:var(--deskmute);font-size:15px}
+@media(max-width:860px){.stage{grid-template-columns:minmax(0,1fr);padding-inline:10px}.phone{height:auto;min-height:0;border-radius:24px}.scr{overflow:visible}nav{position:sticky;bottom:0}.read{top:0}.side{padding:0 10px}}
+@media(max-width:480px){.w{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="top"><h1 id="ttl"></h1>
+<div class="seg" role="group" aria-label="language"><button id="fa">فارسی</button><button id="en">English</button></div>
+<div class="seg" role="group" id="stg"><button id="full"></button><button id="thin"></button></div></header>
+<main class="stage">
+<section class="phone"><div class="scr" id="scr"></div><nav id="nav"></nav></section>
+<section class="side"><h2 id="wt"></h2><p id="wp"></p><div class="w" id="w"></div><p class="note" id="note"></p></section>
+</main>
+<script>
+{
+const S={lang:'fa',data:'full',page:'today',t:18.67};
+const $=i=>document.getElementById(i),fa=()=>S.lang==='fa';
+const T={
+fa:{ttl:'نمونه‌ی طراحی WearLab',full:'روز معمولی',thin:'داده‌ی کم',nav:['امروز','قلب','خواب','فعالیت','ذهن'],
+ h:'ضربان استراحت امروز کمی بالاتر از معمول شماست',sub:'دیشب ۴۰ دقیقه کمتر از معمول خوابیدید. حدود ساعت ۱۵ ضربانتان بدون فعالیت بالا رفت؛ همان وقت تمرکز را ۴ ثبت کردید.',
+ h2:'امروز هنوز داده‌ی کافی برای مقایسه نیست',sub2:'ساعت از ۹:۳۰ تا ۱۵ روی مچ نبود. چیزی را که اندازه نگرفته‌ایم حدس نمی‌زنیم.',
+ bpm:'ضربان در دقیقه',usual:'معمول این ساعت',none:'داده‌ای نیست',chg:'روی شارژر',offw:'روی مچ نبود',
+ ev:{sleep:'خواب',walk:'پیاده‌روی',run:'دویدن'},mood:['تمرکز ۷','تمرکز ۴'],kBand:'محدوده‌ی معمول شما',kOut:'خارج از معمول',now:'اکنون',
+ day:'امروز در یک نگاه',src:{w:'ساعت WearLab',s:'Samsung Health'},cov:'پوشش',vs:'خط روشن، محدوده‌ی معمول شما در ۲۸ روز گذشته است.',
+ rows:{rest:['ضربان استراحت','bpm'],hrv:['تغییرپذیری ضربان، شبانه','ms'],steps:['قدم',''],eda:['برانگیختگی پوست','µS'],temp:['دمای پوست شبانه','°C'],nhr:['ضربان شبانه','bpm'],dur:['مدت خواب',''],spo:['اکسیژن خون شبانه','٪']},
+ st:'۶ ساعت و ۴۲ دقیقه خواب، کمی کمتر از معمول',ss:'از ۰۰:۱۸ تا ۷:۱۰. مراحل خواب را Samsung Health تشخیص داده؛ ضربان و دما را خود WearLab ثبت کرده است.',
+ stg:['بیدار','REM','سبک','عمیق'],rec:'بدن شما دیشب',reg:'نظم خواب، ۷ شب',regs:'هر خط یک شب است، از ۲۲ تا ۱۰ صبح.',wd:['ش','ی','د','س','چ','پ','ج'],
+ stub:'این صفحه بعد از تأیید شما روی «امروز» و «خواب»، با همین زبان ساخته می‌شود.',
+ wt:'روی ساعت',wp:'همان نوار روز دور صفحه می‌پیچد: نیمه‌شب بالاست و روز ساعت‌گرد جلو می‌رود.',
+ wc:[['نگاه سریع','ضربان الان و جای آن نسبت به معمول'],['کاشی','یک سوایپ از صفحه‌ی ساعت'],['ثبت حال','چرخاندن لبه، یک لمس؛ حدود ده ثانیه']],
+ wn:['در محدوده‌ی شما','قدم','تمرکز الان؟','ثبت'],note:'همه‌ی عددها شبیه‌سازی‌اند. نوار روز را بکشید تا هر لحظه را بخوانید.'},
+en:{ttl:'WearLab design prototype',full:'Ordinary day',thin:'Little data',nav:['Today','Heart','Sleep','Activity','Mind'],
+ h:'Your resting heart rate is a little above your usual',sub:'You slept 40 minutes less than usual. Around 15:00 your heart rate rose without activity; you logged focus 4 at that time.',
+ h2:'Not enough data yet to compare today',sub2:'The watch was off your wrist from 9:30 to 15:00. What was not measured is not guessed.',
+ bpm:'beats per minute',usual:'usual for this hour',none:'no data',chg:'On charger',offw:'Not worn',
+ ev:{sleep:'Sleep',walk:'Walk',run:'Run'},mood:['Focus 7','Focus 4'],kBand:'your usual range',kOut:'outside usual',now:'now',
+ day:'Today at a glance',src:{w:'WearLab watch',s:'Samsung Health'},cov:'coverage',vs:'The pale bar is your usual range over the last 28 days.',
+ rows:{rest:['Resting heart rate','bpm'],hrv:['Overnight heart rate variability','ms'],steps:['Steps',''],eda:['Skin arousal','µS'],temp:['Overnight skin temperature','°C'],nhr:['Overnight heart rate','bpm'],dur:['Time asleep',''],spo:['Overnight blood oxygen','%']},
+ st:'6 h 42 min asleep, slightly less than usual',ss:'From 00:18 to 7:10. Sleep stages come from Samsung Health; heart rate and temperature were recorded by WearLab.',
+ stg:['Awake','REM','Light','Deep'],rec:'Your body last night',reg:'Sleep regularity, 7 nights',regs:'Each line is one night, from 22:00 to 10:00.',wd:['Sat','Sun','Mon','Tue','Wed','Thu','Fri'],
+ stub:'This screen follows in the same language once you approve Today and Sleep.',
+ wt:'On the watch',wp:'The same day ribbon wraps around the bezel: midnight at the top, the day runs clockwise.',
+ wc:[['Glance','Heart rate now, and where it sits in your usual'],['Tile','One swipe from the watch face'],['Mood check','Turn the bezel, one tap; about ten seconds']],
+ wn:['in your range','steps','Focus now?','Save'],note:'All numbers are simulated. Drag along the day ribbon to read any moment.'}};
+const L=()=>T[S.lang];
+const num=(v,d=0)=>new Intl.NumberFormat(fa()?'fa-IR':'en-US',{minimumFractionDigits:d,maximumFractionDigits:d}).format(v);
+const clk=h=>{const m=Math.round(h*60),z=n=>new Intl.NumberFormat(fa()?'fa-IR':'en-US',{minimumIntegerDigits:2}).format(n);return z(Math.floor(m/60)%24)+':'+z(m%60)};
+const dat=()=>new Intl.DateTimeFormat(fa()?'fa-IR-u-ca-persian':'en-GB',{weekday:'long',day:'numeric',month:'long'}).format(new Date());
+
+// ---- simulated day, one value per 5 minutes
+const NOW=18.67,usual=h=>{const c=h<7?56:h<9?68:h<22?76:64;return[c-7-(h>8&&h<22?4:0),c+7+(h>8&&h<22?9:0)]};
+const smooth=h=>{let a=0,b=0;for(let k=-4;k<=4;k++){const u=usual((h+k*.25+24)%24);a+=u[0];b+=u[1]}return[a/9,b/9]};
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const base=[];let n=0;
+for(let i=0;i<=288;i++){const h=i/12,[a,b]=smooth(h);n=n*.72+(rnd()-.5)*5;let v=(a+b)/2+n+(h<7?1:1);
+ if(h>8.3&&h<8.8)v+=24;if(h>17&&h<17.7)v+=62*Math.sin((h-17)/.7*Math.PI);if(h>14.6&&h<15.5)v+=17;base.push({h,v})}
+const gaps=()=>S.data==='thin'?[[9.5,15,'offw']]:[[12.6,13.4,'chg']];
+const missing=h=>h>NOW||gaps().some(g=>h>=g[0]&&h<g[1]);
+const evs=()=>[[.3,7.17,'sleep'],[8.3,8.8,'walk'],[17,17.7,'run']];
+const moods=()=>S.data==='thin'?[]:[[10.5,0],[15.2,1]];
+
+function readout(){const p=base[Math.min(288,Math.round(S.t*12))],[a,b]=smooth(p.h),m=missing(p.h),o=!m&&(p.v>b||p.v<a);
+ const e=evs().find(e=>S.t>=e[0]&&S.t<e[1]),g=gaps().find(g=>S.t>=g[0]&&S.t<g[1]);
+ return `<b class="${o?'o':''}">${m?'–':num(p.v)}</b><div><span class="t" style="color:var(--ink)">${clk(p.h)}${e?' · '+L().ev[e[2]]:g?' · '+L()[g[2]]:''}</span><br><span>${m?L().none:L().bpm+(fa()?'، ':', ')+L().usual+' '+num(a)+(fa()?' تا ':'–')+num(b)}</span></div>`}
+
+function ribbon(svg){const W=svg.clientWidth||350,PH=31,H=24*PH+18,rtl=fa(),X=v=>rtl?W-v:v,Y=h=>8+h*PH;
+ const x0=112,x1=W-14,hx=v=>X(x0+(Math.max(42,Math.min(155,v))-42)/113*(x1-x0));let s='';
+ svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.height=H+'px';
+ for(let h=0;h<=24;h+=3)s+=`<line x1="${X(44)}" x2="${X(W)}" y1="${Y(h)}" y2="${Y(h)}" stroke="var(--line)"/><text x="${X(0)}" y="${Y(h)+4}">${h===24?'':clk(h)}</text>`;
+ const up=[],dn=[];for(let h=0;h<=24;h+=.25){const[a,b]=smooth(h);up.push(hx(b)+','+Y(h));dn.unshift(hx(a)+','+Y(h))}
+ s+=`<polygon points="${up.concat(dn).join(' ')}" fill="var(--band)"/>`;
+ for(const[a,b,k]of evs()){if(a>NOW)continue;const c=k==='sleep'?'--sleep':'--act',hh=Math.max(6,(b-a)*PH);
+  s+=`<rect x="${Math.min(X(50),X(62))}" y="${Y(a)}" width="12" height="${hh}" rx="4" fill="var(${c})"/><text class="k" x="${X(68)}" y="${k==='sleep'?Y(a)+hh/2+4:Y((a+b)/2)+4}" ${k==='sleep'?'':''}>${L().ev[k].length>9?'':L().ev[k]}</text>`}
+ for(const[a,b,k]of gaps())s+=`<rect x="${Math.min(X(x0),X(W))}" y="${Y(a)}" width="${W-x0}" height="${(b-a)*PH}" fill="var(--soft)"/><text x="${X(x0+8)}" y="${Y((a+b)/2)+4}">${L()[k]}</text>`;
+ let d='',o='',pen=0,po=0;for(const p of base){if(missing(p.h)){pen=po=0;continue}const c=hx(p.v)+','+Y(p.h),out=p.v>smooth(p.h)[1]||p.v<smooth(p.h)[0];
+  d+=(pen?'L':'M')+c;pen=1;if(out){o+=(po?'L':'M')+c;po=1}else po=0}
+ s+=`<path d="${d}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/><path d="${o}" fill="none" stroke="var(--out)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>`;
+ for(const[h,i]of moods())s+=`<circle cx="${X(56)}" cy="${Y(h)}" r="7" fill="var(--mood)" stroke="var(--bg)" stroke-width="2"/><text class="k" x="${X(68)}" y="${Y(h)+4}" style="font-size:12px">${L().mood[i]}</text>`;
+ s+=`<line x1="${X(44)}" x2="${X(W)}" y1="${Y(S.t)}" y2="${Y(S.t)}" stroke="var(--ink)" stroke-width="1.5"/>`;
+ const p=base[Math.min(288,Math.round(S.t*12))];if(!missing(p.h))s+=`<circle cx="${hx(p.v)}" cy="${Y(p.h)}" r="6" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/>`;
+ svg.innerHTML=s;svg.setAttribute('aria-valuenow',S.t.toFixed(2));svg.setAttribute('aria-valuetext',clk(S.t));
+ svg.onpointerdown=e=>{svg.drag=1;mv(e)};svg.onpointermove=e=>{if(svg.drag||e.pointerType==='mouse')mv(e)};svg.onpointerup=svg.onpointerleave=()=>svg.drag=0;
+ const mv=e=>{const r=svg.getBoundingClientRect();set((e.clientY-r.top-8)/PH)};
+ svg.onkeydown=e=>{const k={ArrowDown:1/12,ArrowUp:-1/12,PageDown:1,PageUp:-1}[e.key];if(k){e.preventDefault();set(S.t+k)}};
+ const set=t=>{S.t=Math.max(0,Math.min(NOW,t));$('read').innerHTML=readout();ribbon(svg)}}
+
+// ---- metric row: value, own usual range, source, coverage
+function metric(k,v,lo,hi,a,b,src,cov,show,d=0){const[nm,u]=L().rows[k],pc=x=>Math.max(2,Math.min(98,(x-lo)/(hi-lo)*100)),no=v==null,o=!no&&(v>b||v<a);
+ return `<div class="m"><span class="n">${nm}</span><span class="v">${no?`<small>${L().none}</small>`:(show||num(v,d))+` <small><bdi dir="ltr">${u}</bdi></small>`}</span>
+ <div class="rg"><i style="inset-inline-start:${pc(a)}%;width:${pc(b)-pc(a)}%"></i>${no?'':`<u class="${o?'o':''}" style="inset-inline-start:${pc(v)}%"></u>`}</div>
+ <span class="s">${L().src[src]}${cov?` · ${L().cov} ${num(cov)}${fa()?'٪':'%'}`:''}</span></div>`}
+
+function today(){const l=L(),thin=S.data==='thin';
+ $('scr').innerHTML=`<div class="date">${dat()}</div><h2>${thin?l.h2:l.h}</h2><p class="sub">${thin?l.sub2:l.sub}</p>
+ <div class="read" id="read">${readout()}</div>
+ <svg class="rib" id="rib" role="slider" tabindex="0" aria-label="${l.nav[0]}" aria-valuemin="0" aria-valuemax="24"></svg>
+ <div class="key"><span><i style="background:var(--band)"></i>${l.kBand}</span><span><i style="background:var(--out)"></i>${l.kOut}</span></div>
+ <h3>${l.day}</h3><p class="sub" style="margin:0 0 8px">${l.vs}</p>
+ ${metric('rest',thin?null:63,45,80,54,61,'w',thin?41:94)}${metric('hrv',38,10,90,34,52,'w',97)}${metric('steps',thin?2140:7312,0,14000,5200,9800,'w',0)}${metric('eda',thin?null:.74,0,2,.4,1.1,'w',thin?38:91,'',2)}`;
+ ribbon($('rib'))}
+
+const ST=[[.3,2],[.55,3],[1.4,2],[1.75,1],[2,2],[2.6,3],[3.2,2],[3.6,1],[4.1,0],[4.22,2],[5,1],[5.5,2],[6.2,1],[6.9,2],[7.17,0]];
+function sleep(){const l=L();
+ $('scr').innerHTML=`<div class="date">${dat()}</div><h2>${l.st}</h2><p class="sub">${l.ss}</p><svg class="rib" id="hyp" role="img" aria-label="${l.nav[2]}" style="cursor:default"></svg>
+ <h3>${l.rec}</h3>${metric('nhr',59,45,75,51,57,'w',98)}${metric('hrv',38,10,90,34,52,'w',97)}${metric('temp',34.6,32,36.5,33.9,34.9,'w',96,'',1)}${metric('spo',96,88,100,94,98,'s',0)}
+ <h3>${l.reg}</h3><p class="sub" style="margin:0">${l.regs}</p><div class="reg">${[[1.6,8.9],[1.9,9.1],[2.1,8.7],[1.4,8.8],[2.6,9.6],[2,9],[2.3,9.2]].map((r,i)=>`<div><span>${l.wd[i]}</span><p><i style="inset-inline-start:${r[0]/12*100}%;width:${(r[1]-r[0])/12*100}%"></i></p></div>`).join('')}</div>`;
+ const g=$('hyp'),W=g.clientWidth||350,PH=46,H=7.6*PH+34,rtl=fa(),X=v=>rtl?W-v:v,Y=h=>30+h*PH,cw=(W*.6-46)/4,hx=v=>X(W*.68+(v-46)/30*(W*.3));let s='';
+ g.setAttribute('viewBox',`0 0 ${W} ${H}`);g.style.height=H+'px';
+ l.stg.forEach((n,i)=>s+=`<text x="${X(46+i*cw+cw/2)}" y="14" text-anchor="middle">${n}</text>`);
+ s+=`<text x="${X(W*.84)}" y="14" text-anchor="middle">bpm</text>`;
+ for(let h=0;h<=7;h++)s+=`<line x1="${X(42)}" x2="${X(W)}" y1="${Y(h)}" y2="${Y(h)}" stroke="var(--line)"/><text x="${X(0)}" y="${Y(h)+4}">${clk(h)}</text>`;
+ for(let i=0;i<ST.length-1;i++){const[a,k]=ST[i],b=ST[i+1][0],x=46+k*cw;s+=`<rect x="${Math.min(X(x+2),X(x+cw-2))}" y="${Y(a)+1}" width="${cw-4}" height="${(b-a)*PH-2}" rx="4" fill="${k?'var(--sleep)':'var(--mute)'}" fill-opacity="${[1,.5,.72,1][k]}"/>`}
+ const q=base.filter(p=>p.h>=.3&&p.h<=7.17);s+=`<rect x="${Math.min(hx(51),hx(57))}" y="${Y(.3)}" width="${Math.abs(hx(57)-hx(51))}" height="${6.87*PH}" fill="var(--band)"/><polyline points="${q.map(p=>hx(p.v-1)+','+Y(p.h)).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>`;
+ g.innerHTML=s}
+
+// ---- watch
+const pol=(r,h)=>{const a=h/24*2*Math.PI-Math.PI/2;return(100+r*Math.cos(a)).toFixed(1)+' '+(100+r*Math.sin(a)).toFixed(1)};
+const arc=(r,a,b,c,w)=>`<path d="M${pol(r,a)}A${r} ${r} 0 ${b-a>12?1:0} 1 ${pol(r,b)}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="butt"/>`;
+function faces(){const l=L(),mid='text-anchor="middle" x="100"';
+ const ring=arc(90,.01,NOW,'#23383f',9)+arc(90,.3,7.17,'#7a88e0',9)+arc(90,8.3,8.8,'#00a3a3',9)+arc(90,17,17.7,'#00a3a3',9)+`<circle cx="${pol(90,NOW).split(' ')[0]}" cy="${pol(90,NOW).split(' ')[1]}" r="6" fill="#fff"/>`;
+ const HR=base[Math.round(NOW*12)].v,f=[`${ring}<text ${mid} y="66" style="font-size:15px">${clk(NOW)}</text><text class="big" ${mid} y="118" style="font-size:50px;font-weight:300">${num(HR)}</text><text ${mid} y="142" style="font-size:13px">${l.wn[0]}</text>`,
+ `<text class="big" ${mid} y="62" style="font-size:36px;font-weight:300">${num(HR)}</text><rect x="42" y="78" width="116" height="4" rx="2" fill="#23383f"/><rect x="72" y="75" width="50" height="10" rx="5" fill="#2c5861"/><circle cx="${fa()?98:102}" cy="80" r="7" fill="#fff"/><text ${mid} y="106" style="font-size:13px">${l.wn[0]}</text><text class="big" ${mid} y="142" style="font-size:24px;font-weight:700">${num(7312)}</text><text ${mid} y="161" style="font-size:13px">${l.wn[1]}</text>`,
+ `${arc(90,0.01,23.99,'#23383f',9)}${arc(90,.01,16.8,'#b8901f',9)}<text class="big" ${mid} y="62" style="font-size:16px;font-weight:700">${l.wn[2]}</text><text class="big" ${mid} y="116" style="font-size:50px;font-weight:300">${num(7)}</text><rect x="62" y="132" width="76" height="34" rx="17" fill="#b8901f"/><text ${mid} y="154" style="font-size:15px;font-weight:700;fill:#1a1204">${l.wn[3]}</text>`];
+ $('w').innerHTML=f.map((s,i)=>`<figure><div class="face"><svg viewBox="0 0 200 200" role="img" aria-label="${l.wc[i][0]}">${s}</svg></div><figcaption><b>${l.wc[i][0]}</b><span>${l.wc[i][1]}</span></figcaption></figure>`).join('')}
+
+const IC=['M7 3v18M12 6h7M12 12h5M12 18h7','M3 12h4l2-6 4 12 3-8 1.5 2H21','M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z','M13 4.5a1.5 1.5 0 1 0 .01 0M7 11l4-3 3 2 1.5 3H19M11 14l3 2-1 5M10 15l-3 5','M12 21a9 9 0 1 0-9-9c0 2 .6 3.8 1.7 5.2L4 21l3.8-1A9 9 0 0 0 12 21ZM8.5 14c1.8 2 5.2 2 7 0'],PG=['today','heart','sleep','activity','mind'];
+function draw(){const l=L(),r=document.documentElement;r.lang=S.lang;r.dir=fa()?'rtl':'ltr';
+ for(const k of['ttl','full','thin','wt','wp','note'])$(k).textContent=l[k];
+ for(const k of['fa','en'])$(k).setAttribute('aria-pressed',S.lang===k);for(const k of['full','thin'])$(k).setAttribute('aria-pressed',S.data===k);
+ $('nav').innerHTML=l.nav.map((n,i)=>`<button data-p="${PG[i]}" ${S.page===PG[i]?'aria-current="page"':''}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[i]}"/></svg>${n}</button>`).join('');
+ S.page==='today'?today():S.page==='sleep'?sleep():$('scr').innerHTML=`<h2>${l.nav[PG.indexOf(S.page)]}</h2><p class="stub">${l.stub}</p>`;faces()}
+$('fa').onclick=()=>{S.lang='fa';draw()};$('en').onclick=()=>{S.lang='en';draw()};
+$('full').onclick=()=>{S.data='full';draw()};$('thin').onclick=()=>{S.data='thin';draw()};
+$('nav').onclick=e=>{const b=e.target.closest('button');if(b){S.page=b.dataset.p;draw();$('scr').scrollTop=0}};
+let w=innerWidth;addEventListener('resize',()=>{if(innerWidth!==w){w=innerWidth;draw()}});
+draw();document.fonts?.ready.then(draw);
+}
+</script>
+</body>
+</html>
