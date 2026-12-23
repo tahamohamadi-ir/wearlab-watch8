@@ -5,6 +5,10 @@ import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import com.wearlab.common.TransferProtocol
+import com.google.android.gms.wearable.DataEvent
+import com.google.android.gms.wearable.DataEventBuffer
+import com.wearlab.watch.daily.DailyPrefs
+import com.wearlab.watch.daily.DailyStore
 import com.wearlab.watch.storage.SessionStore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -21,8 +25,8 @@ enum class TransferStatus { PENDING, ACKNOWLEDGED, FAILED }
 data class SyncResult(val sent: Int, val acknowledged: Int, val failed: Int, val message: String)
 
 /**
- * Watch side of the transfer (M12/M13). Sessions still RUNNING are skipped; nothing is ever deleted
- * from the watch - a session becomes ACKNOWLEDGED only when the phone reports that every file's
+ * Watch side of the transfer (M12/M13). Sessions still RUNNING are skipped; a recorded session is never deleted
+ * from the watch (everyday segments are, see [DailyStore.prune]) - a session becomes ACKNOWLEDGED only when the phone reports that every file's
  * SHA-256, recomputed from the bytes it received, matches the one announced here.
  */
 object PhoneSync {
@@ -62,9 +66,28 @@ object PhoneSync {
         SyncResult(pending.size, ok, bad, if (pending.isEmpty()) "nothing to send" else "$ok verified, $bad failed (${node.displayName})")
     }
 
+    /** Everyday segments: each closed file is offered until the phone has confirmed it. */
+    suspend fun syncDaily(context: Context, store: DailyStore): String = withContext(Dispatchers.IO) {
+        val nodes = Wearable.getNodeClient(context).connectedNodes.await()
+        val node = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: error("phone not connected")
+        var n = 0
+        for (d in store.days()) store.pending(d).takeIf { it.isNotEmpty() }?.let { files ->
+            val ok = exchange(context, d.name, files, node.id).first
+            store.markAcked(d, ok); n += ok.size
+        }
+        "$n files"
+    }
+
     private suspend fun syncOne(context: Context, dir: File, nodeId: String): Boolean {
-        val session = dir.name
         val files = dir.listFiles { f -> f.isFile && !f.name.endsWith(".tmp") && f.name != "transfer_state.json" }.orEmpty().sortedBy { it.name }
+        val (verified, failed) = exchange(context, dir.name, files, nodeId)
+        val all = failed.isEmpty() && verified.toSet() == files.map { it.name }.toSet()
+        writeState(dir, if (all) TransferStatus.ACKNOWLEDGED else TransferStatus.FAILED, nodeId, verified, failed)
+        return all
+    }
+
+    /** OFFER, send what is wanted, wait for the ACK; returns the names the phone verified and the ones it rejected. */
+    private suspend fun exchange(context: Context, session: String, files: List<File>, nodeId: String): Pair<List<String>, List<String>> {
         val entries = files.map { TransferProtocol.FileEntry(it.name, it.length(), TransferProtocol.sha256(it)) }
         val wantFut = CompletableDeferred<JSONObject>().also { wants[session] = it }
         val ackFut = CompletableDeferred<JSONObject>().also { acks[session] = it }
@@ -74,7 +97,7 @@ object PhoneSync {
             val want = TransferProtocol.names(withTimeout(20_000) { wantFut.await() }, "files")
             val channels = Wearable.getChannelClient(context)
             for (name in want) {
-                val f = File(dir, name)
+                val f = files.first { it.name == name }
                 val ch = channels.openChannel(nodeId, TransferProtocol.filePath(session, name)).await()
                 // gzip on the wire (CSV shrinks ~5x over the slow Bluetooth link); checksums stay on the original bytes
                 channels.getOutputStream(ch).await().let { java.util.zip.GZIPOutputStream(it, 64 * 1024) }.use { out ->
@@ -83,11 +106,7 @@ object PhoneSync {
                 channels.close(ch).await()
             }
             val ack = withTimeout(60_000) { ackFut.await() }
-            val failed = TransferProtocol.names(ack, "failed")
-            val verified = TransferProtocol.names(ack, "verified")
-            val all = failed.isEmpty() && verified.toSet() == entries.map { it.name }.toSet()
-            writeState(dir, if (all) TransferStatus.ACKNOWLEDGED else TransferStatus.FAILED, nodeId, verified, failed)
-            return all
+            return TransferProtocol.names(ack, "verified") to TransferProtocol.names(ack, "failed")
         } finally {
             wants.remove(session); acks.remove(session)
         }
@@ -101,7 +120,14 @@ object PhoneSync {
     }
 }
 
-/** Receives the phone's WANT / ACK replies (declared in the manifest). */
+/** Receives the phone's WANT / ACK replies and its daily summary (declared in the manifest). */
 class WatchListenerService : WearableListenerService() {
     override fun onMessageReceived(ev: MessageEvent) = PhoneSync.dispatch(ev)
+
+    override fun onDataChanged(events: DataEventBuffer) {
+        for (e in events) if (e.type == DataEvent.TYPE_CHANGED && e.dataItem.uri.path == TransferProtocol.SUMMARY) {
+            DailyPrefs.setSummary(this, String(e.dataItem.data ?: continue))
+            com.wearlab.watch.daily.TileUpdate.request(this)
+        }
+    }
 }

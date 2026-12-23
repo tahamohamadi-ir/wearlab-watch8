@@ -118,6 +118,24 @@ class PlantedTruthTests(unittest.TestCase):
         self.assertEqual(len(self.a["today"]["rises"]), 1)
         self.assertAlmostEqual(self.a["today"]["rises"][0]["start"], 14 * 60 + 48, delta=6)
 
+    def test_rise_is_still_found_when_the_day_is_sampled_one_minute_in_ten(self):
+        hr = np.full(1440, np.nan); hr[600::10] = 70.; hr[900:940:10] = 100.
+        band = np.tile([55., 80.], (24, 1)); m = np.arange(1440); st = np.zeros(1440)
+        r = D.unexplained_rises(hr, st, band, m, np.zeros(1440, bool))
+        self.assertEqual([(x["start"], x["minutes"], x["above_bpm"]) for x in r], [(900, 31, 20.0)])
+        st[905] = 90  # a walk in between explains it
+        self.assertEqual(D.unexplained_rises(hr, st, band, m, np.zeros(1440, bool)), [])
+
+    def test_segment_reader_merges_partial_rows_and_survives_a_torn_line(self):
+        import tempfile
+        from wearlab import daily_io as IO
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "a.csv"
+            f.write_text("#wearlab-daily,1,x,0.7.0,210\nM,1000,1,60.0,10,5,0,1.0,,,0,,80\nM,1000,1,90.0,20,7,0,,2.0,,0,,80\nI,60000000,800 810\nM,1001,1,6", encoding="utf-8")
+            g = IO.read_segment(f); t = IO.table([g])
+        self.assertEqual(g["bad"], 1); i = (1000 + 210) % 1440
+        self.assertEqual((t["hr"][i], t["steps"][i], t["angle"][i], t["move"][i]), (80.0, 12.0, 1.0, 2.0))
+
     def test_export_is_marked_simulated(self):
         self.assertTrue(self.a["simulated"])
 

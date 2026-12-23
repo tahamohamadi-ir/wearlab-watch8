@@ -48,6 +48,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private val backgroundLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { scan() }
+    private var route by mutableStateOf<String?>(null)
+
+    override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); intent.getStringExtra("route")?.let { route = it } }
+
+    override fun onStart() { super.onStart(); com.wearlab.watch.daily.DailyService.startIfEnabled(this) }
 
     /** Android only grants background sensor access in a second, separate request after the foreground one. */
     private fun requestBackgroundSensors() {
@@ -76,7 +81,7 @@ class MainActivity : ComponentActivity() {
         val mgr = InspectorRuntime.sessions ?: SessionManager(applicationContext, store).also { InspectorRuntime.sessions = it }
         // Automation hook for tests: `am start ... --es start_study ATTENTION_DEMO` opens the study screen and runs it.
         val startStudy = intent.getStringExtra("start_study").takeIf { BuildConfig.DEBUG }
-        val startRoute = if (startStudy != null) "study" else "home"
+        val startRoute = if (startStudy != null) "study" else intent.getStringExtra("route")?.takeIf { it in setOf("ask", "mood", "night") } ?: "glance"
         val study = com.wearlab.watch.study.StudyRunner(applicationContext, store, mgr) { InspectorRuntime.adapters(this) }
         schedule = ScheduleStore.load(this, defaults("BASELINE_REST_V2"))
         startStudy?.let { study.start(it) }
@@ -113,12 +118,14 @@ class MainActivity : ComponentActivity() {
                     syncing = true
                     syncStatus = "connecting..."
                     syncStatus = runCatching {
+                        com.wearlab.watch.daily.DailyEngine.sync(this@MainActivity)
                         com.wearlab.watch.transfer.PhoneSync.syncAll(this@MainActivity, store) { syncStatus = it }.message
                     }.getOrElse { "failed: ${it.message}" }
                     sessionList = store.list()
                     syncing = false
                 }
             },
+            onMonitoring = { com.wearlab.watch.daily.DailyService.setEnabled(this, it) },
         )
 
         setContent {
@@ -144,7 +151,7 @@ class MainActivity : ComponentActivity() {
                     ),
                     actions,
                     study,
-                    startRoute,
+                    startRoute, route, { route = null },
                 )
             }
         }

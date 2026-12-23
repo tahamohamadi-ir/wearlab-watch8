@@ -10,3 +10,7 @@
 - ADR-009 Package-per-concern inside the watch app; a second module (`common`) only for what two apps truly share (transfer protocol).
 - ADR-010 A transfer is only ACKNOWLEDGED after the receiver recomputes SHA-256 from received bytes; the source is never deleted automatically.
 - ADR-011 (revised v0.6) Silence from a batching tracker is normal: ask for the batch with flush() first, restart only after 10 min. Every restart, failed flush and late batch is recorded as an event.
+- ADR-012 (v0.7, amends ADR-010 for everyday data only) Everyday monitoring writes small immutable text segments. A day is deleted from the watch only when the phone has confirmed the checksum of every segment in it and it is older than 7 days. Recorded sessions are still never deleted.
+- ADR-013 The segments are the record, the phone's database is derived: it can be rebuilt from them, each is imported once in one transaction, and what the wearer enters on the phone is written as a segment as well.
+- ADR-014 The analysis exists twice, in Python (reference) and Kotlin (phone and watch). `python -m wearlab.daily_io demo <repo>` writes the shared data and expected results; the Kotlin tests must reproduce every number.
+- ADR-015 A recording session has priority: everyday monitoring hands over the Samsung trackers before the session starts and resumes at its next ten-minute tick.

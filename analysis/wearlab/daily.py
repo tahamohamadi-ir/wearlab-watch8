@@ -25,9 +25,12 @@ RANGE_DAYS = 28
 
 # ------------------------------------------------------------------------------------------------ sleep window
 
-def sustained_inactivity(angle: np.ndarray, worn: np.ndarray, deg: float = 5.0, minutes: int = 5) -> np.ndarray:
-    """van Hees et al. 2015 (GGIR defaults): no z-angle change above 5 degrees for at least 5 minutes."""
+def sustained_inactivity(angle: np.ndarray, worn: np.ndarray, deg: float = 5.0, minutes: int = 5, within: np.ndarray | None = None) -> np.ndarray:
+    """van Hees et al. 2015 (GGIR defaults): no z-angle change above 5 degrees for at least 5 minutes. `within` = largest change
+    between 5-s epochs inside each minute, so an arm that moves and returns also counts as movement."""
     move = np.abs(np.diff(angle, prepend=angle[:1])) > deg
+    if within is not None:
+        move |= np.nan_to_num(within) > deg
     move |= ~worn | ~np.isfinite(angle)
     out = np.zeros(len(angle), bool)
     start = 0
@@ -103,13 +106,18 @@ def hourly_band(hr: np.ndarray, day: np.ndarray, minute: np.ndarray, today: int,
 
 
 def unexplained_rises(hr: np.ndarray, steps: np.ndarray, band: np.ndarray, minute: np.ndarray, asleep: np.ndarray,
-                      min_len: int = 10, cooldown: int = 30) -> list[dict]:
-    """Stretches >= 10 min above the own usual range with no walking during or in the 30 min before.
+                      min_len: int = 10, cooldown: int = 30, bridge: int = 12) -> list[dict]:
+    """Stretches >= 10 min above the own usual range with no walking during or in the 30 min before. By day the watch measures
+    about one minute in ten, so unmeasured gaps of up to `bridge` minutes between two raised readings are joined.
     The app asks what was going on; it does not call this stress."""
     recent = np.convolve(steps >= 60, np.ones(cooldown + 1), "full")[: len(steps)] > 0
     hi = band[minute // 60, 1]
     smooth = np.array([np.nanmean(hr[max(0, i - 2): i + 3]) if np.isfinite(hr[max(0, i - 2): i + 3]).any() else np.nan for i in range(len(hr))])
     m = (smooth > hi) & ~recent & ~asleep & np.isfinite(hr)
+    free = ~np.isfinite(hr) & ~recent & ~asleep
+    for a, b in _runs(~m):
+        if 0 < a and b < len(m) and b - a <= bridge and free[a:b].all():
+            m[a:b] = True
     return [dict(start=int(minute[a]), minutes=int(b - a), above_bpm=round(float(np.nanmean(hr[a:b] - hi[a:b])), 1)) for a, b in _runs(m) if b - a >= min_len]
 
 

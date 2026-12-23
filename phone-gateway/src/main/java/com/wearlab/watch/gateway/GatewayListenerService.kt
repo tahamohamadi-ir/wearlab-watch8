@@ -67,6 +67,7 @@ class GatewayListenerService : WearableListenerService() {
         Store.log(this, "RECV $session/$name ${if (ok) "VERIFIED" else "REJECTED (checksum/size mismatch)"}")
         File(dir, "$name.attempted").writeText("1")
         runCatching { client.close(ch) }
+        if (ok && session.startsWith(com.wearlab.common.daily.DailyFormat.PREFIX)) com.wearlab.watch.phone.Repo.received(this, session, File(dir, name))
         finishIfDone(session, dir, offer, ch.nodeId)
     }
 

@@ -1,0 +1,4 @@
+<resources>
+    <string name="tile_label">Today</string>
+    <string name="complication_label">Heart rate, own range</string>
+</resources>

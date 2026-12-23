@@ -16,4 +16,10 @@ android {
 
 dependencies {
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
+}
+
+tasks.withType<Test>().configureEach {
+    jvmArgs("-Dfile.encoding=UTF-8", "-Dsun.jnu.encoding=UTF-8") // non-ASCII project folder
+    systemProperty("demo", rootDir.resolve("phone-gateway/src/main/assets/demo.wlz").path)
 }

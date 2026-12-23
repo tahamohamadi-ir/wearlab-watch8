@@ -7,6 +7,17 @@ activityCompose = "1.9.3"
 coroutines = "1.9.0"
 junit = "4.13.2"
 playWearable = "18.2.0"
+ksp = "2.0.21-1.0.28"
+room = "2.6.1"
+healthServices = "1.0.0"
+tiles = "1.4.1"
+protolayout = "1.2.1"
+complications = "1.2.1"
+concurrentFutures = "1.2.0"
+guava = "33.3.1-android"
+roborazzi = "1.46.1"
+robolectric = "4.14.1"
+orgJson = "20240303"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -19,8 +30,25 @@ coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-androi
 play-wearable = { module = "com.google.android.gms:play-services-wearable", version.ref = "playWearable" }
 coroutines-play = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
 junit = { module = "junit:junit", version.ref = "junit" }
+compose-material3 = { module = "androidx.compose.material3:material3" }
+compose-ui-test = { module = "androidx.compose.ui:ui-test-junit4" }
+compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+health-services = { module = "androidx.health:health-services-client", version.ref = "healthServices" }
+concurrent-futures = { module = "androidx.concurrent:concurrent-futures-ktx", version.ref = "concurrentFutures" }
+guava = { module = "com.google.guava:guava", version.ref = "guava" }
+tiles = { module = "androidx.wear.tiles:tiles", version.ref = "tiles" }
+protolayout = { module = "androidx.wear.protolayout:protolayout", version.ref = "protolayout" }
+complications = { module = "androidx.wear.watchface:watchface-complications-data-source-ktx", version.ref = "complications" }
+roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+org-json = { module = "org.json:json", version.ref = "orgJson" }
 
 [plugins]
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

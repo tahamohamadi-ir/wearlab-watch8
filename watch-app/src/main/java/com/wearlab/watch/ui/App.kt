@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.*
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import com.wearlab.watch.daily.DailyEngine
+import com.wearlab.watch.daily.DailyPrefs
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -95,15 +97,39 @@ class AppActions(
     val onSchedule: (ScheduleConfig) -> Unit,
     val onReloadSessions: () -> Unit,
     val onSyncPhone: () -> Unit,
+    val onMonitoring: (Boolean) -> Unit = {},
 )
 
 @Composable
-fun WearLabApp(state: AppState, a: AppActions, study: com.wearlab.watch.study.StudyRunner, startRoute: String = "home") {
+fun WearLabApp(state: AppState, a: AppActions, study: com.wearlab.watch.study.StudyRunner, startRoute: String = "glance", request: String? = null, onRequest: () -> Unit = {}) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val nav = rememberSwipeDismissableNavController()
     // NavHost builds its destination lambdas once; without this they would keep the first AppState forever.
     val s by rememberUpdatedState(state)
+    LaunchedEffect(request) { if (request != null) { if (request != "glance") nav.navigate(request); onRequest() } }
     MaterialTheme(colors = Palette) {
         SwipeDismissableNavHost(navController = nav, startDestination = startRoute) {
+            composable("glance") {
+                val u by DailyEngine.ui.collectAsState()
+                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(Unit) { while (true) { delay(5_000); now = System.currentTimeMillis() } }
+                LifecycleResumeEffect(Unit) { DailyEngine.look(true); onPauseOrDispose { DailyEngine.look(false) } }
+                val c = java.util.Calendar.getInstance()
+                Glance(DailyPrefs.words(ctx), u, remember(now / 60_000) { DailyPrefs.summary(ctx) }, c[java.util.Calendar.HOUR_OF_DAY] * 60 + c[java.util.Calendar.MINUTE], now,
+                    "%tF".format(java.util.Locale.US, now), { nav.navigate("menu") }, { a.onMonitoring(true) })
+            }
+            composable("menu") {
+                val w = DailyPrefs.words(ctx)
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides if (w.fa) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr) { Menu(w, DailyPrefs.enabled(ctx), s, a, nav::navigate) }
+            }
+            composable("mood") {
+                MoodCheck(DailyPrefs.words(ctx), { v -> DailyEngine.event(ctx, "mood", org.json.JSONObject().put("focus", v[0]).put("stress", v[1]).put("mood", v[2])) }) { if (!nav.popBackStack()) nav.navigate("glance") }
+            }
+            composable("ask") {
+                val u by DailyEngine.ui.collectAsState()
+                AskRise(DailyPrefs.words(ctx), u.rise, { DailyEngine.answerRise(ctx, it) }) { if (!nav.popBackStack()) nav.navigate("glance") }
+            }
+            composable("night") { Night(DailyPrefs.words(ctx), remember { DailyPrefs.summary(ctx) }) }
             composable("home") { Home(s, nav::navigate) }
             composable("sensors") { SensorList(s) { nav.navigate("sensor/${it.name}") } }
             composable("sensor/{type}") { e ->
@@ -146,6 +172,25 @@ private fun Small(text: String, color: Color = Color.Unspecified, bold: Boolean 
     text, fontSize = 11.sp, textAlign = TextAlign.Center, color = color,
     fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
 )
+
+// ---------------------------------------------------------------- everyday menu
+
+@Composable
+private fun Menu(w: com.wearlab.common.Words, on: Boolean, s: AppState, a: AppActions, go: (String) -> Unit) = Screen {
+    item { NavChip(w("ثبت حال", "Mood check"), w("حدود ده ثانیه", "about ten seconds")) { go("mood") } }
+    item { NavChip(w("شب گذشته", "Last night"), w("خواب و بدن شما", "sleep and your body")) { go("night") } }
+    item {
+        var checked by remember { mutableStateOf(on) }
+        ToggleChip(
+            checked = checked, onCheckedChange = { checked = it; a.onMonitoring(it) }, modifier = Modifier.fillMaxWidth(),
+            label = { Text(w("پایش روزانه", "All-day monitoring")) }, secondaryLabel = { Text(w("ضربان، خواب، قدم", "heart, sleep, steps"), maxLines = 1) },
+            toggleControl = { Icon(imageVector = ToggleChipDefaults.switchIcon(checked), contentDescription = null) },
+        )
+    }
+    item { NavChip(w("ارسال به گوشی", "Send to phone"), s.syncStatus ?: w("خودکار هم انجام می‌شود", "also happens by itself")) { a.onSyncPhone() } }
+    item { NavChip(w("پژوهش", "Research"), w("ضبط، مطالعه، سنسورها", "recording, study, sensors")) { go("home") } }
+    item { Small(w("باتری ${w.num(s.battery ?: 0)}٪", "Battery ${s.battery ?: "?"}%"), Grey) }
+}
 
 // ---------------------------------------------------------------- home
 

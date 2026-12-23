@@ -28,8 +28,8 @@ android {
         applicationId = "com.wearlab.watch"
         minSdk = 30
         targetSdk = 34
-        versionCode = 6
-        versionName = "0.6.0"
+        versionCode = 7
+        versionName = "0.7.0"
     }
     buildTypes { release { isMinifyEnabled = false } }
     compileOptions {
@@ -38,6 +38,7 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
+    testOptions { unitTests.isIncludeAndroidResources = true }
 }
 
 dependencies {
@@ -52,10 +53,26 @@ dependencies {
     implementation(libs.play.wearable)
     implementation(libs.coroutines.play)
     implementation(libs.coroutines.android)
+    implementation(libs.health.services)
+    implementation(libs.concurrent.futures)
+    implementation(libs.guava)
+    implementation(libs.tiles)
+    implementation(libs.protolayout)
+    implementation(libs.complications)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    testImplementation(libs.compose.ui.test)
+    debugImplementation(platform(libs.compose.bom))
+    debugImplementation(libs.compose.ui.test.manifest)
 }
 
 tasks.withType<Test>().configureEach {
     // The project folder name contains a non-ASCII dash; make the test JVM resolve it.
     jvmArgs("-Dfile.encoding=UTF-8", "-Dsun.jnu.encoding=UTF-8")
+    // Screens are drawn to build/shots for a visual check: gradlew :watch-app:testDebugUnitTest --tests "*Shots*"
+    systemProperty("roborazzi.test.record", "true")
+    systemProperty("robolectric.graphicsMode", "NATIVE")
+    maxHeapSize = "2g"
 }

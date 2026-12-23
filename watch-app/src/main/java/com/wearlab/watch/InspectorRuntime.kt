@@ -35,6 +35,9 @@ object InspectorRuntime {
     private var adapters: List<SensorAdapter> = emptyList()
     var sessions: com.wearlab.watch.session.SessionManager? = null
 
+    /** Something else than all-day monitoring is using the Samsung trackers. */
+    val busy: Boolean get() = sessions?.active == true || jobs.values.any { it.isActive }
+
     private val _state = MutableStateFlow<Map<SensorType, RunState>>(emptyMap())
     val state: StateFlow<Map<SensorType, RunState>> = _state
 
@@ -72,6 +75,7 @@ object InspectorRuntime {
             val stats = StreamStats()
             var lastPush = 0L
             var error: String? = null
+            com.wearlab.watch.daily.DailyEngine.release()
             try {
                 adapter.samples(config).collect { s ->
                     stats.record(s.sourceTsNs)
@@ -95,6 +99,7 @@ object InspectorRuntime {
                 update(t) { it.copy(running = false, snapshot = stats.snapshot(error ?: it.snapshot.error)) }
                 if (jobs.values.none { it.isActive && it !== coroutineContext[Job] }) {
                     InspectorService.stop()
+                    com.wearlab.watch.daily.DailyEngine.poke()
                 }
             }
         }

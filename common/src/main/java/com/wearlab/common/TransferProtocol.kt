@@ -21,6 +21,8 @@ object TransferProtocol {
     const val OFFER = "/wearlab/offer"
     const val WANT = "/wearlab/want"
     const val ACK = "/wearlab/ack"
+    /** Phone -> watch data item: language, plan, own range by hour, last night in brief (JSON). */
+    const val SUMMARY = "/wearlab/summary"
     const val FILE_PREFIX = "/wearlab/file/"
 
     fun filePath(session: String, name: String) = "$FILE_PREFIX$session/$name"

@@ -105,7 +105,7 @@ def analyse(s: dict) -> dict:
     past = slice(0, T * D.DAY)
     # tapestry: hourly deviation from the own hourly median, last 42 days
     med = np.array([np.nanmedian(hr[(minute // 60 == h) & np.isfinite(hr) & (day < T)]) for h in range(24)])
-    tap = [[None if not np.isfinite(hr[d * D.DAY + h * 60:][:60]).sum() > 20 else round(float(np.nanmean(hr[d * D.DAY + h * 60:][:60]) - med[h]), 1) for h in range(24)] for d in range(n - 42, n)]
+    tap = [[None if not np.isfinite(hr[d * D.DAY + h * 60:][:60]).sum() >= 3 else round(float(np.nanmean(hr[d * D.DAY + h * 60:][:60]) - med[h]), 1) for h in range(24)] for d in range(n - 42, n)]
     q = lambda v, k=1: None if v is None or not np.isfinite(v) else round(float(v), k)
     flag = [d for d in range(20, n) if D.several_signs(nhr[:d + 1], hrv[:d + 1], s["skin"][:d + 1])]
     return dict(simulated=True, now=NOW, days=n, today=dict(hr=[q(np.nanmean(hr[i][m:m + 5]) if np.isfinite(hr[i][m:m + 5]).any() else np.nan, 0) for m in range(0, D.DAY, 5)],

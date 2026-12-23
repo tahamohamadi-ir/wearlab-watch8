@@ -143,6 +143,7 @@ class SessionManager(private val context: Context, private val store: SessionSto
             _ui.value = _ui.value.copy(sessionId = id, totalSec = cfg.totalSec, windowCount = cfg.windowCount)
             move(SessionState.STARTING)
             InspectorService.start(app)
+            com.wearlab.watch.daily.DailyEngine.release() // the recording gets the trackers to itself
             app.registerReceiver(receiver, IntentFilter(InspectorService.ACTION_WINDOW), Context.RECEIVER_NOT_EXPORTED)
 
             val streams = adapters.filter { it.type.name in cfg.sensors }

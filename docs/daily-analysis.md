@@ -18,6 +18,11 @@ No composite "readiness" or "stress" score. Each number is a published quantity 
 
 About one reported association in ten may still be chance: in the prototype's simulated data, "overnight heart rate - mood" is exactly that, and the screen says so.
 
+Status v0.7: ported to Kotlin (`common/.../daily`), 8 parity tests over the 57 simulated days. Not yet checked against real nights.
+
+By day the watch measures heart rate about one minute in ten. Raised readings with at most 12 unmeasured minutes between them therefore count as one
+stretch, and an hour appears in the six-week view from 3 measured minutes on.
+
 ## Looked at while designing
 
 - [open-wearables](https://github.com/the-momentum/open-wearables) (MIT): one schema with the source stored next to every value, and a priority when sources overlap. Adopted as an idea. Its health scores are not in the open-source part.
