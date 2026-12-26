@@ -29,10 +29,10 @@ class DailyDataTest {
     @Test fun stepsKeepTheirTotalAndLateReadingsAreMarked() {
         val a = MinuteAggregator()
         a.stepTotal(t0, 1000); a.stepTotal(t0 + 60_000, 1110); a.stepTotal(t0 + 40 * 60_000, 2010)
-        a.stepTotal(t0 + 41 * 60_000, 5) // reboot: a smaller counter is a new start, not negative steps
+        a.stepTotal(t0 + 41 * 60_000, 5) // reboot: a smaller counter began at 0, so its 5 steps are new ones
         a.stepTotal(t0 + 42 * 60_000, 25)
         val r = a.drain(Long.MAX_VALUE)
-        assertEquals(110 + 900 + 20, r.sumOf { it.steps }); assertTrue(r.filter { it.stepsEst }.all { it.steps <= 90 }); assertFalse(r.first().stepsEst)
+        assertEquals(110 + 900 + 5 + 20, r.sumOf { it.steps }); assertTrue(r.filter { it.stepsEst }.all { it.steps <= 90 }); assertFalse(r.first().stepsEst)
     }
 
     @Test fun wornFollowsTheOffBodySensor() {
@@ -79,12 +79,21 @@ class DailyDataTest {
         assertEquals(0, x.badLines); assertEquals(3, x.events.size); assertEquals(listOf(b), DayEvent.live(x.events))
     }
 
-    /** Seen on the real watch: Health Services delivered each heart rate batch two or three times, also after the minute was written. */
-    @Test fun aBatchDeliveredAgainCountsOnce() {
+    /** Seen on the real watch: the Samsung tracker and Health Services deliver the same readings, also after the minute was written. */
+    @Test fun aReadingFromBothSourcesCountsOnce() {
         val a = MinuteAggregator(); val t = 6_000_000L
-        for (k in 0 until 10) a.hrOnce(k * 1000L, t + k * 1000, 80.0)
+        for (k in 0 until 10) a.hr(t + k * 1002, 80.0)
         assertEquals(10, a.drain(t / 60_000 + 1).single().hrN)
-        for (k in 0 until 12) a.hrOnce(k * 1000L, t + k * 1000 + 3, 80.0) // the clock calculation differs by milliseconds
+        for (k in 0 until 12) a.hr(t + k * 1002 + 40, 80.0) // the second source converts the clock slightly differently
         assertEquals(2, a.drain(t / 60_000 + 1).single().hrN); assertTrue(a.drain(Long.MAX_VALUE).isEmpty())
+    }
+
+    /** The counter reports only when it changes, so after a restart the first report must be compared with the last known total. */
+    @Test fun stepsAcrossARestartAreNotLost() {
+        val t = 60_000_000L; val a = MinuteAggregator(); a.stepTotal(t, 500)
+        val b = MinuteAggregator(); b.steps = a.steps; b.stepTotal(t + 60_000, 513)
+        assertEquals(13, b.drain(Long.MAX_VALUE).sumOf { it.steps })
+        val c = MinuteAggregator(); c.steps = a.steps; c.stepTotal(t + 60_000, 12) // rebooted: the counter began at 0
+        assertEquals(12, c.drain(Long.MAX_VALUE).sumOf { it.steps })
     }
 }

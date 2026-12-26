@@ -21,7 +21,8 @@ class MinuteAggregator {
 
     private val bins = TreeMap<Long, Bin>()
     private val wear = TreeMap<Long, Boolean>()
-    private var lastSteps: Pair<Long, Long>? = null
+    /** Time and total of the last step reading; kept by the owner across restarts. */
+    var steps: Pair<Long, Long>? = null
     private val runs = ArrayList<BeatRun>()
     private var run = ArrayList<Int>()
     private var runStart = 0L
@@ -29,11 +30,14 @@ class MinuteAggregator {
 
     private fun bin(utcMs: Long) = bins.getOrPut(utcMs / 60_000) { Bin() }
 
-    fun hr(utcMs: Long, bpm: Double) { if (bpm in 25.0..250.0) bin(utcMs).let { it.hrSum += bpm; it.hrN++ } }
-    private val seen = LinkedHashSet<Long>()
+    private val seen = java.util.TreeSet<Long>()
 
-    /** Health Services hands over the same batch two or three times. [id] = the sample's time since boot, equal in every copy. */
-    fun hrOnce(id: Long, utcMs: Long, bpm: Double) { if (seen.add(id)) { hr(utcMs, bpm); if (seen.size > 20_000) seen.iterator().let { it.next(); it.remove() } } }
+    /** Readings come once a second, but the Samsung tracker and Health Services both deliver them: within half a second it is the same one. */
+    fun hr(utcMs: Long, bpm: Double) {
+        if (bpm !in 25.0..250.0 || seen.subSet(utcMs - 499, true, utcMs + 499, true).isNotEmpty()) return
+        seen.add(utcMs); if (seen.size > 20_000) seen.pollFirst()
+        bin(utcMs).let { it.hrSum += bpm; it.hrN++ }
+    }
     fun eda(utcMs: Long, uS: Double) { if (uS >= 0) bin(utcMs).let { it.edaSum += uS; it.edaN++ } }
     fun skin(utcMs: Long, c: Double) { if (c in 15.0..45.0) bin(utcMs).let { it.skinSum += c; it.skinN++ } }
     fun worn(utcMs: Long, on: Boolean) { wear[utcMs] = on }
@@ -45,10 +49,10 @@ class MinuteAggregator {
 
     /** [total] = steps since boot. A late reading is spread back over the minutes it must have taken, below the walking cadence threshold. */
     fun stepTotal(utcMs: Long, total: Long) {
-        val p = lastSteps
-        lastSteps = utcMs to total
-        if (p == null || total < p.second || utcMs < p.first) return // first reading, reboot, or out of order
-        val d = (total - p.second).toInt()
+        val p = steps
+        steps = utcMs to total
+        if (p == null || utcMs < p.first) return // first reading ever, or out of order
+        val d = (if (total < p.second) total else total - p.second).toInt() // after a reboot the counter began at 0
         if (d == 0) return
         val gapMin = (utcMs - p.first) / 60_000.0
         if (gapMin <= 2 || d < 20) { bin(utcMs).steps += d; return }

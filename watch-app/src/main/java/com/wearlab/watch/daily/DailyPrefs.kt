@@ -32,6 +32,9 @@ object DailyPrefs {
     fun setSummary(c: Context, json: String) = p(c).edit().putString("summary", json).apply()
     fun lastSync(c: Context) = p(c).getLong("sync", 0)
     fun setLastSync(c: Context, t: Long) = p(c).edit().putLong("sync", t).apply()
+    /** The last step counter reading, unless monitoring paused for over half an hour: those steps have no known time. */
+    fun steps(c: Context): Pair<Long, Long>? = p(c).let { if (System.currentTimeMillis() - it.getLong("steps_saved", 0) in 0..30 * 60_000L) it.getLong("steps_at", 0) to it.getLong("steps_total", 0) else null }
+    fun setSteps(c: Context, s: Pair<Long, Long>) = p(c).edit().putLong("steps_at", s.first).putLong("steps_total", s.second).putLong("steps_saved", System.currentTimeMillis()).apply()
     fun words(c: Context) = Words((summary(c)?.lang ?: Locale.getDefault().language) == "fa")
 
     /** At most two questions a day; the count restarts with the date. */

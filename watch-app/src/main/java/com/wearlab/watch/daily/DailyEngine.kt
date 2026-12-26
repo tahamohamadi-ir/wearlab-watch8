@@ -30,9 +30,6 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.util.Calendar
 
-/** One heart rate from Health Services; [bootMs] identifies it when it is delivered again. */
-class HsHeart(val bootMs: Long, val utcMs: Long, val bpm: Double)
-
 /** What the glance, tile and complication show. */
 data class DailyUi(
     val on: Boolean = false,
@@ -89,6 +86,7 @@ object DailyEngine {
             if (running) return@launch
             running = true
             restoreToday()
+            agg.steps = DailyPrefs.steps(app)
             registerPlatform()
             _ui.value = _ui.value.copy(on = true)
             tick()
@@ -129,10 +127,10 @@ object DailyEngine {
     fun undo(c: Context, e: DayEvent) { app = c.applicationContext; scope.launch { store().append(DailyFormat.line(e.gone(System.currentTimeMillis()))) } }
 
     /** Values that Health Services delivers on its own schedule; they also cover the time when our optical sensor rests. */
-    fun passive(c: Context, hr: List<HsHeart>, totals: List<DayTotal>, state: String?) {
+    fun passive(c: Context, hr: List<Pair<Long, Double>>, totals: List<DayTotal>, state: String?) {
         app = c.applicationContext
         scope.launch {
-            if (jobs[SensorType.HR_IBI]?.isActive != true) hr.forEach { agg.hrOnce(it.bootMs, it.utcMs, it.bpm) }
+            if (jobs[SensorType.HR_IBI]?.isActive != true) hr.forEach { agg.hr(it.first, it.second) }
             store().append(totals.joinToString("") { DailyFormat.line(it) } + (state?.let { DailyFormat.line(DayEvent(System.currentTimeMillis(), "hs_state", JSONObject().put("state", it).toString())) } ?: ""))
         }
     }
@@ -294,6 +292,7 @@ object DailyEngine {
         val why = if (said.isEmpty()) "" else DailyFormat.line(DayEvent(System.currentTimeMillis(), "heart_status", JSONObject().put("readings", JSONObject(said.mapKeys { it.key.toString() })).put("beats", beatsOk).toString()))
         said.clear(); beatsOk = 0
         store().append(why + rows.joinToString("") { DailyFormat.line(it) } + beats.joinToString("") { DailyFormat.line(it) })
+        agg.steps?.let { DailyPrefs.setSteps(app, it) }
         addToday(rows)
     }
 
