@@ -9,3 +9,4 @@ rootProject.name = "wearlab"
 include(":common")
 include(":watch-app")
 include(":phone-gateway")
+include(":desktop")

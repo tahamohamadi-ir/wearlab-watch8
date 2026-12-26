@@ -8,16 +8,10 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontVariation
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import com.wearlab.common.Words
-import com.wearlab.watch.gateway.R
 
 /** Colours of the approved prototype; the four data colours passed the colour-vision and contrast checks in both themes. */
 class Ink(
@@ -30,9 +24,6 @@ private val Dark = Ink(Color(0xFF0F2027), Color(0xFFE9F1F2), Color(0xFF9DB3B8), 
 
 val LocalInk = staticCompositionLocalOf { Light }
 val LocalWords = staticCompositionLocalOf { Words(false) }
-
-@OptIn(ExperimentalTextApi::class)
-val Vazir = FontFamily(listOf(300, 400, 500, 700, 800).map { Font(R.font.vazirmatn, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) })
 
 @Composable
 fun AppTheme(s: Settings, content: @Composable () -> Unit) {

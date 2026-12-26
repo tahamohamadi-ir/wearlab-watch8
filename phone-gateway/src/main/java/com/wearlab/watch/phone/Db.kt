@@ -55,3 +55,13 @@ abstract class Db : RoomDatabase() {
         fun get(c: Context): Db = one ?: synchronized(this) { one ?: Room.databaseBuilder(c.applicationContext, Db::class.java, "daily.db").build().also { one = it } }
     }
 }
+
+class RoomSource(private val dao: DailyDao) : Source {
+    override fun firstMinute() = dao.firstMinute()
+    override fun minutes(a: Long, b: Long) = dao.minutes(a, b).map { it.row() }
+    override fun hrv5(a: Long, b: Long) = dao.hrv5(a, b).map { it.bucket to it.rmssd }
+    override fun events(from: Long) = dao.events(from).map { DayEvent(it.utcMs, it.type, it.json) }
+    override fun totals() = dao.totals().map { DayTotal(it.date, it.key, it.value) }
+    override fun lastImport() = dao.lastImport()
+    override fun lastBattery() = dao.lastBattery()?.let { it.min * 60_000 to it.battery }
+}

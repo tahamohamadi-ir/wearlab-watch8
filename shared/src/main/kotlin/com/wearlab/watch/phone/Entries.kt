@@ -31,7 +31,7 @@ import kotlin.math.roundToInt
 
 /** Earlier and later day around the date; the arrows follow the reading direction. */
 @Composable
-fun DayNav(d: Data, last: Int, onDay: (Int) -> Unit) { val w = LocalWords.current; val k = LocalInk.current
+fun DayNav(d: Data, last: Int, back: String? = null, onDay: (Int) -> Unit) { val w = LocalWords.current; val k = LocalInk.current
     @Composable fun arrow(label: String, back: Boolean, on: Boolean, go: () -> Unit) = Box(Modifier.size(48.dp).clickable(on, role = Role.Button, onClick = go).semantics { contentDescription = label }, Alignment.Center) {
         Canvas(Modifier.size(20.dp)) { val left = back != (layoutDirection == LayoutDirection.Rtl); val a = size.width * (if (left) .65f else .35f); val b = size.width * (if (left) .3f else .7f); val c = if (on) k.ink else k.line
             for (y in listOf(.15f, .85f)) drawLine(c, Offset(a, size.height * y), Offset(b, size.height / 2), 2.2f.dp.toPx(), StrokeCap.Round) }
@@ -41,25 +41,25 @@ fun DayNav(d: Data, last: Int, onDay: (Int) -> Unit) { val w = LocalWords.curren
         Text((if (d.past) "" else w("امروز، ", "Today, ")) + w.date(d.dayStart[d.today]), Modifier.weight(1f), textAlign = TextAlign.Center, fontWeight = FontWeight.Medium)
         arrow(w("روز بعد", "Next day"), false, d.today < last) { onDay(d.today + 1) }
     }
-    if (d.past) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.Center) { Chip(w("برگشت به امروز", "Back to today"), false) { onDay(last) } }
+    if (d.today < last) Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), Arrangement.Center) { Chip(back ?: w("برگشت به امروز", "Back to today"), false) { onDay(last) } }
 }
 
 /** When the watch last sent, its battery, and a way to ask for the rest now. Each failure says what to do. */
 @Composable
-fun WatchLine(d: Data, p: Repo.PullUi, nowMs: Long, onAsk: () -> Unit) { val w = LocalWords.current
+fun WatchLine(d: Data, p: PullUi, nowMs: Long, onAsk: () -> Unit) { val w = LocalWords.current
     fun at(ms: Long): String { val c = java.util.Calendar.getInstance().apply { timeInMillis = ms }; val t = w.clock(c[java.util.Calendar.HOUR_OF_DAY] * 60 + c[java.util.Calendar.MINUTE]); return if (ms >= d.dayStart[d.today]) t else w.short(ms) + w("، ", ", ") + t }
-    val busy = p.state == Repo.Pull.ASKING || p.state == Repo.Pull.SENDING
+    val busy = p.state == Pull.ASKING || p.state == Pull.SENDING
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 10.dp)) {
             Text(d.lastImport?.let { w("آخرین ارسال ساعت: ${at(it)}", "Watch last sent: ${at(it)}") } ?: w("ساعت هنوز چیزی نفرستاده", "Nothing from the watch yet"), fontSize = 15.sp)
             val note = when (p.state) {
-                Repo.Pull.ASKING -> w("در حال پیدا کردن ساعت", "Looking for the watch")
-                Repo.Pull.SENDING -> w("ساعت در حال فرستادن است", "The watch is sending")
-                Repo.Pull.DONE -> if (!p.monitoring) w("پایش روی ساعت خاموش است؛ در منوی ساعت روشنش کنید.", "Monitoring is off on the watch; turn it on in the watch menu.") else if (p.files == 0) w("چیز تازه‌ای نبود.", "Nothing new.") else w("داده‌ی تازه رسید.", "New data arrived.")
-                Repo.Pull.AWAY -> w("ساعت وصل نیست. بلوتوث را روشن و ساعت را نزدیک کنید.", "The watch is not connected. Turn Bluetooth on and bring it closer.")
-                Repo.Pull.SILENT -> w("ساعت جواب نداد. WearLab را یک بار روی ساعت باز کنید.", "The watch did not answer. Open WearLab on it once.")
-                Repo.Pull.FAILED -> w("ارسال کامل نشد. چیزی گم نشده؛ دوباره بزنید.", "Sending did not finish. Nothing is lost; try again.")
-                Repo.Pull.IDLE -> d.battery?.takeIf { nowMs - it.first < 6 * 3600_000L }?.let { w("باتری ساعت ${w.num(it.second)}٪ در ${at(it.first)}", "Watch battery ${it.second}% at ${at(it.first)}") }
+                Pull.ASKING -> w("در حال پیدا کردن ساعت", "Looking for the watch")
+                Pull.SENDING -> w("ساعت در حال فرستادن است", "The watch is sending")
+                Pull.DONE -> if (!p.monitoring) w("پایش روی ساعت خاموش است؛ در منوی ساعت روشنش کنید.", "Monitoring is off on the watch; turn it on in the watch menu.") else if (p.files == 0) w("چیز تازه‌ای نبود.", "Nothing new.") else w("داده‌ی تازه رسید.", "New data arrived.")
+                Pull.AWAY -> w("ساعت وصل نیست. بلوتوث را روشن و ساعت را نزدیک کنید.", "The watch is not connected. Turn Bluetooth on and bring it closer.")
+                Pull.SILENT -> w("ساعت جواب نداد. WearLab را یک بار روی ساعت باز کنید.", "The watch did not answer. Open WearLab on it once.")
+                Pull.FAILED -> w("ارسال کامل نشد. چیزی گم نشده؛ دوباره بزنید.", "Sending did not finish. Nothing is lost; try again.")
+                Pull.IDLE -> d.battery?.takeIf { nowMs - it.first < 6 * 3600_000L }?.let { w("باتری ساعت ${w.num(it.second)}٪ در ${at(it.first)}", "Watch battery ${it.second}% at ${at(it.first)}") }
             }
             if (note != null) Muted(note, size = 14)
         }
@@ -79,7 +79,8 @@ fun markWord(w: Words, e: Entry) = when (e.j.optString("kind")) { "med" -> w("د
 @Composable
 fun EntryList(d: Data, open: (Draft) -> Unit) { val w = LocalWords.current
     H3(if (d.past) w("ثبت‌های این روز", "Entries of this day") else w("ثبت‌های امروز", "Today’s entries"))
-    if (d.demo) Muted(w("در حالت نمونه چیزی ثبت یا اصلاح نمی‌شود.", "Nothing can be added or corrected in sample mode."), Modifier.padding(bottom = 8.dp), 14)
+    if (d.viewer) Muted(w("ثبت و اصلاح روی گوشی انجام می‌شود.", "Entries are added and corrected on the phone."), Modifier.padding(bottom = 8.dp), 14)
+    else if (d.demo) Muted(w("در حالت نمونه چیزی ثبت یا اصلاح نمی‌شود.", "Nothing can be added or corrected in sample mode."), Modifier.padding(bottom = 8.dp), 14)
     else FlowRow(Modifier.padding(bottom = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for (t in listOf("med", "caffeine", "note")) Chip("+ " + kindWord(w, t), false) { open(Draft(DayEvent.LOG, t, null)) } }
     if (d.ofDay.isEmpty()) Muted(w("هنوز چیزی ثبت نشده.", "Nothing entered yet."), size = 14)
     for (e in d.ofDay) {
@@ -89,7 +90,7 @@ fun EntryList(d: Data, open: (Draft) -> Unit) { val w = LocalWords.current
             "tag" -> tagWord(w, j.getString("tag")) to w("جواب شما به بالا رفتن ضربان", "your answer to the rise in heart rate")
             else -> { val kind = j.optString("kind"); val text = j.optString("text"); (j.optString("name").ifBlank { null } ?: kindWord(w, kind)) to text.ifBlank { if (kind == "note") w("خالی؛ برای نوشتن بزنید", "empty; tap to write") else "" } }
         }
-        Line(title, sub, time, if (d.demo) null else ({ open(Draft(e.e.type, j.optString("kind"), e)) }))
+        Line(title, sub, time, if (d.demo || d.viewer) null else ({ open(Draft(e.e.type, j.optString("kind"), e)) }))
     }
 }
 

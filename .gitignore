@@ -15,3 +15,6 @@ wearlab_data/
 
 .ignore
 graft/
+
+# Built Windows app
+dist/

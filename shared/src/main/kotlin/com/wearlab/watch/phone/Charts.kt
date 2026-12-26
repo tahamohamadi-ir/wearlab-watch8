@@ -117,7 +117,7 @@ fun DayLine(d: Data, v: List<Double?>, range: DoubleArray?, average: Boolean, se
         val p = Pen(this, tm, k); val pad = 8.dp.toPx(); val right = 12.dp.toPx(); val bottom = 26.dp.toPx(); val topY = 10.dp.toPx()
         val a = List(n) { v.getOrNull(off + it) }; val all = a.filterNotNull() + (range?.toList() ?: emptyList())
         fun x(i: Int) = pad + i * (size.width - pad - right) / (n - 1)
-        p.text(w.short(d.dayStart[maxOf(0, off)]), 0f, size.height - 8.dp.toPx()); p.text(w("امروز", "Today"), size.width, size.height - 8.dp.toPx(), 1f)
+        p.text(w.short(d.dayStart[maxOf(0, off)]), 0f, size.height - 8.dp.toPx()); p.text(d.lastDay(w), size.width, size.height - 8.dp.toPx(), 1f)
         if (all.isEmpty()) { p.text(w("هنوز داده‌ای نیست", "No data yet"), size.width / 2, size.height / 2 - 10.dp.toPx(), 0.5f, size = 14); return@Canvas }
         val mn = all.min(); val mx = all.max()
         fun y(q: Double) = topY + ((mx - q) / (mx - mn).coerceAtLeast(1e-6)).toFloat() * (size.height - bottom - topY - 6.dp.toPx())
@@ -196,7 +196,7 @@ fun Tapestry(d: Data, sleep: Boolean, sel: Int, onSel: (Int) -> Unit) {
             if (day in d.r.signDays) p.dot(k.out, x + cw / 2, size.height - 24.dp.toPx(), 3.dp.toPx())
             if (day == sel) drawRect(k.ink, Offset(if (p.rtl) size.width - x - cw else x, 1f), Size(cw, 24 * ch + 2 * top), style = Stroke(1.5f.dp.toPx()))
         }
-        p.text(w.short(d.dayStart[maxOf(0, d.n - n)]), x0 + maxOf(0, n - d.n) * cw, size.height - 8.dp.toPx(), if (d.n >= n) 0f else .5f); p.text(w("امروز", "Today"), size.width, size.height - 8.dp.toPx(), 1f)
+        p.text(w.short(d.dayStart[maxOf(0, d.n - n)]), x0 + maxOf(0, n - d.n) * cw, size.height - 8.dp.toPx(), if (d.n >= n) 0f else .5f); p.text(d.lastDay(w), size.width, size.height - 8.dp.toPx(), 1f)
     }
 }
 

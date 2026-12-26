@@ -53,7 +53,7 @@ fun Empty(a: Act, s: Settings) { val w = LocalWords.current
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun Today(d: Data, a: Act, pull: Repo.PullUi, at: Int, onAt: (Int) -> Unit, open: (Draft) -> Unit) { val w = LocalWords.current; val k = LocalInk.current; val r = d.r; val rise = r.rises.lastOrNull()
+fun Today(d: Data, a: Act, pull: PullUi, at: Int, onAt: (Int) -> Unit, open: (Draft) -> Unit) { val w = LocalWords.current; val k = LocalInk.current; val r = d.r; val rise = r.rises.lastOrNull()
     val sum = verdict(w, d, listOf(Metric.SLEEP, Metric.NIGHT_HR, Metric.HRV, Metric.SKIN))
     Headline(when {
         !d.hasToday -> if (d.past) w("از این روز داده‌ای نیست", "No data from this day") else w("امروز هنوز داده‌ای نرسیده", "Nothing from today yet")
@@ -68,8 +68,8 @@ fun Today(d: Data, a: Act, pull: Repo.PullUi, at: Int, onAt: (Int) -> Unit, open
         d.past -> w("ساعت ${w.num(r.wornShare[d.today] * 100)}٪ این روز روی مچ بود.", "The watch was worn for ${w.num(r.wornShare[d.today] * 100)}% of this day.")
         else -> w("داده تا ${w.clock(r.nowMin - 1)} رسیده؛ ساعت ${w.num(r.wornShare[d.today] * 100)}٪ این مدت روی مچ بود.", "Data up to ${w.clock(r.nowMin - 1)}; the watch was worn for ${w.num(r.wornShare[d.today] * 100)}% of that time.")
     }, Modifier.padding(bottom = 6.dp))
-    if (!d.past && !d.demo) WatchLine(d, pull, System.currentTimeMillis(), a.pull)
-    for (x in r.rises.filter { d.tagOf(it) == null }.takeLast(2)) Card {
+    if (!d.past && !d.demo && !d.viewer) WatchLine(d, pull, System.currentTimeMillis(), a.pull)
+    if (!d.viewer) for (x in r.rises.filter { d.tagOf(it) == null }.takeLast(2)) Card {
         Text(w("ساعت ${w.clock(x.start)} چه خبر بود؟", "What was going on at ${w.clock(x.start)}?"), fontWeight = FontWeight.Bold)
         FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for ((key, t) in TAGS) Chip(w(t.first, t.second), false) { a.tag(d, x, key) } }
         if (d.demo) Muted(w("در حالت نمونه ثبت نمی‌شود.", "Nothing is saved in sample mode."), Modifier.padding(top = 8.dp), 14)
@@ -92,15 +92,16 @@ private fun TrendCap(d: Data, title: String, v: List<Double?>, sel: Int, m: Metr
 
 @Composable
 fun Heart(d: Data) { val w = LocalWords.current; val r = d.r; val h = r.hrvTrend; var sel by remember(d.n) { mutableIntStateOf(d.today) }
-    Muted(w("شش هفته‌ی گذشته", "The past six weeks"))
-    Headline(when (h.state) { State.USUAL -> w("HRV این هفته در محدوده‌ی همیشگی است", "Your HRV is in its usual range this week"); State.ABOVE -> w("HRV این هفته بالاتر از معمول شماست", "Your HRV is above your usual this week")
-        State.BELOW -> w("HRV این هفته پایین‌تر از معمول شماست", "Your HRV is below your usual this week"); else -> w("برای دیدن روند HRV چند شب دیگر لازم است", "A few more nights are needed to see an HRV trend") })
-    if (h.state == State.LEARNING) Muted(learning(w, d)) else if (r.signDays.isNotEmpty()) Muted(r.signDays.last().let { x -> w("در ${w.short(d.dayStart[x])} دو شب پیاپی چند نشانه با هم از معمول بیرون رفت. جزئیات در روندها.", "Around ${w.short(d.dayStart[x])} several signs left your usual on two nights in a row. Details are in Trends.") })
+    Muted(if (d.past) w("شش هفته تا ${w.short(d.dayStart[d.today])}", "Six weeks up to ${w.short(d.dayStart[d.today])}") else w("شش هفته‌ی گذشته", "The past six weeks"))
+    val wf = if (d.past) "در آن هفته" else "این هفته"; val we = if (d.past) "that week" else "this week"
+    Headline(when (h.state) { State.USUAL -> w("HRV $wf در محدوده‌ی همیشگی است", "Your HRV is in its usual range $we"); State.ABOVE -> w("HRV $wf بالاتر از معمول شماست", "Your HRV is above your usual $we")
+        State.BELOW -> w("HRV $wf پایین‌تر از معمول شماست", "Your HRV is below your usual $we"); else -> w("برای دیدن روند HRV چند شب دیگر لازم است", "A few more nights are needed to see an HRV trend") })
+    if (h.state == State.LEARNING) Muted(learning(w, d)) else if (r.signDays.isNotEmpty()) Muted(r.signDays.last().let { x -> w("در ${w.short(d.dayStart[x])} دو شب پیاپی چند نشانه با هم از معمول بیرون رفت.", "Around ${w.short(d.dayStart[x])} several signs left your usual on two nights in a row.") + if (d.viewer) "" else w(" جزئیات در روندها.", " Details are in Trends.") })
     val nr = r.judged.getValue("night_hr").range
     TrendCap(d, w("ضربان شبانه", "Overnight heart rate"), r.nightHr, sel, Metric.NIGHT_HR); DayLine(d, r.nightHr, if (nr.ready) doubleArrayOf(nr.lo, nr.hi) else null, false, sel, name = w("ضربان شبانه، روز به روز", "Overnight heart rate by day")) { sel = it }
     TrendCap(d, w("تغییرپذیری ضربان (HRV)", "Heart rate variability"), r.hrv, sel, Metric.HRV); DayLine(d, r.hrv, if (h.state != State.LEARNING) doubleArrayOf(h.lo, h.hi) else null, true, sel, name = w("HRV، روز به روز", "HRV by day")) { sel = it }
     if (h.state != State.LEARNING) Muted(w("خط پررنگ میانگین ۷ شب است: ${w.num(h.weekMs)} میلی‌ثانیه. یک شبِ تنها معنای زیادی ندارد؛ تغییر وقتی مهم است که میانگین از باند بیرون برود.", "The bold line is the 7-night average: ${w.num(h.weekMs)} ms. One night alone means little; a change matters when the average leaves the band."), size = 14)
-    H3(w("دیشب", "Last night")); for (m in listOf(Metric.REST_HR, Metric.NIGHT_HR, Metric.HRV)) MetricRow(m, r.judged.getValue(m.key))
+    H3(if (d.past) w("آن شب", "That night") else w("دیشب", "Last night")); for (m in listOf(Metric.REST_HR, Metric.NIGHT_HR, Metric.HRV)) MetricRow(m, r.judged.getValue(m.key))
     Card { Muted(w("این‌ها از سنسور نوری مچ می‌آیند، نه نوار قلب. اپ ریتم نامنظم را تشخیص نمی‌دهد.", "These come from the optical wrist sensor, not an ECG. The app does not detect irregular rhythms."), size = 14) }
 }
 
@@ -149,12 +150,14 @@ private fun WorkoutCard(x: Workout, d: Data) { val w = LocalWords.current; val k
 
 @Composable
 fun Mind(d: Data, a: Act) { val w = LocalWords.current; val names = listOf(w("تمرکز", "Focus"), w("فشار", "Stress"), w("حال", "Mood")); val v = rememberSaveable { mutableStateOf(listOf(5, 5, 5)) }; var saved by rememberSaveable { mutableStateOf(false) }; var sel by remember(d.n) { mutableIntStateOf(d.today) }; val k = LocalInk.current
+    if (d.viewer) Headline(w("حال و تمرکز", "Mood and focus")) else {
     Muted(w.date(d.dayStart[d.today])); Headline(w("الان چطورید؟", "How are you right now?")); Muted(w("سه لغزنده، حدود ده ثانیه. روزی که ثبت نمی‌کنید فقط خالی می‌ماند.", "Three sliders, about ten seconds. A day you skip simply stays blank."))
     names.forEachIndexed { i, n -> Row(Modifier.fillMaxWidth().padding(top = 12.dp), Arrangement.SpaceBetween) { Text(n); Text(w.num(v.value[i]), fontSize = 22.sp, fontWeight = FontWeight.Bold) }
         Slider(v.value[i].toFloat(), { x -> v.value = v.value.toMutableList().also { it[i] = x.roundToInt() }; saved = false }, Modifier.semantics { contentDescription = n }, valueRange = 0f..10f, steps = 9, colors = SliderDefaults.colors(thumbColor = k.mood, activeTrackColor = k.mood, inactiveTrackColor = k.line, activeTickColor = k.mood, inactiveTickColor = k.line)) }
     Big(if (saved) w("ثبت شد", "Saved") else w("ثبت", "Save"), !saved && !d.demo) { a.mood(v.value[0], v.value[1], v.value[2]); saved = true }
     if (saved) Muted(w("برای اصلاح یا حذف: صفحه‌ی امروز، ثبت‌های امروز.", "To correct or delete it: Today, Today’s entries."), Modifier.padding(top = 6.dp), 14)
     if (d.demo) Muted(w("در حالت نمونه ثبت نمی‌شود.", "Nothing is saved in sample mode."), Modifier.padding(top = 6.dp), 14)
+    }
     val f = d.mood["focus"] ?: List(d.n) { null }
     Caption(w("تمرکز، شش هفته", "Focus, six weeks"), strong(w.short(d.dayStart[sel]) + "  ", f[sel]?.let { w.num(it, 1) } ?: "–")); DayLine(d, f, null, true, sel, 120.dp, w("تمرکز، روز به روز", "Focus by day")) { sel = it }
     H3(w("چه چیزهایی با هم می‌آیند", "What goes together")); val days = f.count { it != null }
@@ -163,7 +166,7 @@ fun Mind(d: Data, a: Act) { val w = LocalWords.current; val names = listOf(w("ت
         for (t in d.r.together) { val x = when (t.x) { "sleep_min" -> w("خواب بیشتر", "sleeping longer"); "hrv" -> w("HRV بالاتر", "higher HRV"); "night_hr" -> w("ضربان شبانه‌ی بالاتر", "a higher overnight heart rate"); "bedtime" -> w("دیرتر خوابیدن", "going to bed later"); "skin_temp" -> w("دمای پوست بالاتر", "a higher skin temperature"); else -> w("قدم بیشترِ روز قبل", "more steps the day before") }
             val y = when (t.y) { "focus" -> w("تمرکز", "focus"); "mood" -> w("حال", "mood"); "fatigue" -> w("خستگی", "fatigue"); else -> w("فشار", "stress") }
             Line(w("با $x، $y ${if (t.rho > 0) "بالاتر" else "پایین‌تر"} است", "With $x, $y is ${if (t.rho > 0) "higher" else "lower"}"), (if (abs(t.rho) > .6) w("رابطه‌ی قوی", "strong") else if (abs(t.rho) > .4) w("رابطه‌ی متوسط", "moderate") else w("رابطه‌ی ضعیف", "weak")) + w("، ", ", ") + "\u2066ρ = ${w.num(t.rho, 2)}\u2069") } }
-    H3(w("آزمون‌های کوتاه", "Short tasks")); Line("Stroop · CPT", w("روی ساعت: منو، پژوهش، Attention study؛ ۱۳ دقیقه", "On the watch: Menu, Research, Attention study; 13 minutes"))
+    if (!d.viewer) { H3(w("آزمون‌های کوتاه", "Short tasks")); Line("Stroop · CPT", w("روی ساعت: منو، پژوهش، Attention study؛ ۱۳ دقیقه", "On the watch: Menu, Research, Attention study; 13 minutes")) }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -189,14 +192,14 @@ fun Trends(d: Data, a: Act) { val w = LocalWords.current; val k = LocalInk.curre
 class SessionRow(val id: String, val ok: Int, val of: Int, val kb: Long)
 
 @Composable
-fun Research(d: Data?, sessions: List<SessionRow>?) { val w = LocalWords.current; val k = LocalInk.current
+fun Research(d: Data?, sessions: List<SessionRow>?, none: String? = null) { val w = LocalWords.current; val k = LocalInk.current
     Muted(w("پژوهش", "Research")); Headline(w("کیفیت داده و ضبط‌ها", "Data quality and recordings"))
     if (d != null) { H3(w("سهم زمانی که ساعت روی مچ بود", "Share of the day the watch was worn"))
         for (x in maxOf(0, d.n - 7) until d.n) { val v = d.r.wornShare[x]; Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) { Muted(w.short(d.dayStart[x]), Modifier.width(92.dp), 13); Box(Modifier.weight(1f)) { Bar(v.toFloat() to k.act) }; Muted(w.num(v * 100) + w("٪", "%"), Modifier.width(52.dp).padding(start = 10.dp), 13) } }
-        d.night(d.today)?.let { q -> H3(w("دیشب", "Last night")); Line(w("دقیقه‌های دارای ضربان", "Minutes with heart rate"), value = w.num(q.hrShare * 100) + w("٪", "%")); Line(w("قطعه‌های ۵ دقیقه‌ای قابل‌استفاده برای HRV", "5-minute segments usable for HRV"), value = "${w.num(q.hrvSegments)} ${w("از", "of")} ${w.num(q.hrvPossible)}") }
+        d.night(d.today)?.let { q -> H3(if (d.past) w("آخرین شب", "The last night") else w("دیشب", "Last night")); Line(w("دقیقه‌های دارای ضربان", "Minutes with heart rate"), value = w.num(q.hrShare * 100) + w("٪", "%")); Line(w("قطعه‌های ۵ دقیقه‌ای قابل‌استفاده برای HRV", "5-minute segments usable for HRV"), value = "${w.num(q.hrvSegments)} ${w("از", "of")} ${w.num(q.hrvPossible)}") }
         d.lastImport?.takeIf { !d.demo }?.let { Line(w("آخرین دریافت از ساعت", "Last received from the watch"), w.date(it)) } }
     H3(w("ضبط‌های پژوهشی رسیده", "Research recordings received"))
-    when { sessions == null -> Muted(w("در حال بررسی checksumها", "Checking checksums")); sessions.isEmpty() -> Muted(w("ضبط‌ها روی ساعت از منو، پژوهش شروع می‌شوند و با «ارسال به گوشی» اینجا می‌آیند.", "Recordings start on the watch under Menu, Research and arrive here with Send to phone."))
+    when { sessions == null -> Muted(w("در حال بررسی checksumها", "Checking checksums")); sessions.isEmpty() -> Muted(none ?: w("ضبط‌ها روی ساعت از منو، پژوهش شروع می‌شوند و با «ارسال به گوشی» اینجا می‌آیند.", "Recordings start on the watch under Menu, Research and arrive here with Send to phone."))
         else -> for (s in sessions) Line("\u2066${s.id}\u2069", when { s.of == 0 -> w("فهرست فایل‌ها نرسیده", "file list missing"); s.ok == s.of -> w("کامل و درست، ${w.num(s.of)} فایل، ${w.num(s.kb / 1024.0, 1)} MB", "complete and verified, ${s.of} files, ${w.num(s.kb / 1024.0, 1)} MB"); else -> w("ناقص: ${w.num(s.ok)} از ${w.num(s.of)} فایل. دوباره از ساعت بفرستید.", "incomplete: ${s.ok} of ${s.of} files. Send again from the watch.") }) }
 }
 
@@ -217,5 +220,5 @@ fun SettingsScreen(s: Settings, a: Act) { val w = LocalWords.current; var ask by
     if (ask) androidx.compose.material3.AlertDialog({ ask = false }, { androidx.compose.material3.TextButton({ ask = false; a.deleteAll() }) { Text(w("پاک کن", "Delete"), color = LocalInk.current.out) } }, dismissButton = { Row { androidx.compose.material3.TextButton({ ask = false; a.backup() }) { Text(w("اول پشتیبان", "Back up first")) }; androidx.compose.material3.TextButton({ ask = false }) { Text(w("نه", "Cancel")) } } },
         title = { Text(w("همه‌ی داده‌ی روزانه پاک شود؟", "Delete all everyday data?"), fontWeight = FontWeight.Bold, fontSize = 20.sp) }, text = { Text(w("این کار برگشت ندارد، مگر پشتیبان داشته باشید.", "This cannot be undone unless you have a backup.")) })
     Card { Text(w("این اپ جای چه چیزی را نمی‌گیرد", "What this app does not replace"), fontWeight = FontWeight.Bold); Text(w("هشدار ریتم نامنظم، فشار خون، آپنه، تشخیص سقوط و تماس اضطراری. آن‌ها را در Samsung Health روشن نگه دارید.", "Irregular rhythm alerts, blood pressure, sleep apnea, fall detection and emergency calls. Keep those switched on in Samsung Health."), fontSize = 15.sp) }
-    Muted("WearLab ${com.wearlab.watch.gateway.BuildConfig.VERSION_NAME} · ${w("بدون حساب، بدون اینترنت", "no account, no internet")}", Modifier.padding(top = 10.dp), 13)
+    Muted("WearLab $APP_VERSION · ${w("بدون حساب، بدون اینترنت", "no account, no internet")}", Modifier.padding(top = 10.dp), 13)
 }

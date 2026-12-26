@@ -145,4 +145,16 @@ class PhoneDataTest {
             assertThrows(Backup.WrongPassword::class.java) { restore(b, pw) }
         assertFalse(String(x, Charsets.ISO_8859_1).contains("seg_1"))
     }
+
+    /** The Windows app keeps segments in memory instead of a database; both must give the same day. */
+    @Test fun memoryAndDatabaseGiveTheSamePicture() = tehran {
+        val now = 1798012800000L; val m = Repo.dayStarts(now, 2)[0] / 60_000; val db = db(); val r = Records(); val beats = IntArray(120) { 900 + it * 37 % 60 }
+        val segs = listOf(
+            "daily_x/a" to seg((0L until 1500).map { MinuteRow(m + it, it !in 700..760, 55.0 + it % 9, 2, if (it % 50 == 0L) 30 else 0, false, 10.0, 1.0, battery = 80) }, listOf(BeatRun((m + 100) * 60_000 + 20_000, beats), BeatRun((m + 103) * 60_000, beats), BeatRun((m + 104) * 60_000 + 5_000, beats)), listOf(DayEvent((m + 600) * 60_000, "mood", """{"focus":8}"""), DayEvent((m + 601) * 60_000, "log", """{"kind":"note"}"""))),
+            "daily_x/b" to seg((1495L until 1700).map { MinuteRow(m + it, true, 70.0, 1, 5, battery = 60) }, e = listOf(DayEvent((m + 601) * 60_000, "log", "{}").gone(now))))
+        for ((n, x) in segs + segs[0]) { Importer(db).import(n, x); r.add(n, x) }
+        val a = Repo.load(db.dao(), now, 0); val b = Model.load(r, now, 0)
+        assertArrayEquals(a.dayStart, b.dayStart); assertArrayEquals(a.r.t.hr, b.r.t.hr, 1e-9); assertArrayEquals(a.r.t.steps, b.r.t.steps); assertArrayEquals(a.r.t.worn, b.r.t.worn); assertArrayEquals(a.r.t.hrv5, b.r.t.hrv5, 1e-9)
+        assertTrue(a.r.t.hrv5.any { !it.isNaN() }); assertEquals(a.r.nowMin, b.r.nowMin); assertEquals(a.entries.map { it.e }, b.entries.map { it.e }); assertEquals(1, b.entries.size); assertEquals(a.battery, b.battery)
+    }
 }

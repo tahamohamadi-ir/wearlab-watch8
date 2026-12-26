@@ -51,32 +51,42 @@ object Backup {
         return n
     }
 
+    /** Decrypts and authenticates the whole file; nothing of [out] may be used unless this returns. */
+    private fun decrypt(input: InputStream, pw: CharArray, out: OutputStream) = DataInputStream(input.buffered()).use { d ->
+        if (runCatching { d.readUTF() }.getOrNull() != MAGIC) throw IOException("not a WearLab backup")
+        val rounds = d.readInt(); if (rounds !in 1..5_000_000) throw IOException("not a WearLab backup")
+        val salt = ByteArray(16).also(d::readFully); val prefix = ByteArray(8).also(d::readFully); val k = key(pw, salt, rounds)
+        var i = 0
+        while (true) {
+            val last = d.readBoolean(); val len = d.readInt(); if (len !in 16..BLOCK + 16) throw WrongPassword()
+            out.write(cipher(Cipher.DECRYPT_MODE, k, prefix, i++, last).doFinal(ByteArray(len).also(d::readFully)))
+            if (last) break
+        }
+    }
+
+    private inline fun <T> checked(f: () -> T): T = try { f() } catch (e: GeneralSecurityException) { throw WrongPassword() } catch (e: EOFException) { throw WrongPassword() }
+
+    private inline fun entries(zip: InputStream, each: (String, InputStream) -> Unit) = ZipInputStream(zip).use { z ->
+        while (true) { val e = z.nextEntry ?: break; if (!NAME.matches(e.name)) throw IOException("unexpected entry ${e.name}"); each(e.name, z) }
+    }
+
+    private val NAME = Regex("${DailyFormat.PREFIX}\\w+/seg_\\w+\\.csv")
+
+    /** For viewing: the decrypted data stay in memory and are never written to the disk. */
+    fun read(input: InputStream, pw: CharArray, each: (String, ByteArray) -> Unit) = checked {
+        val o = ByteArrayOutputStream(); decrypt(input, pw, o); entries(ByteArrayInputStream(o.toByteArray())) { n, z -> each(n, z.readBytes()) }
+    }
+
     /** Decrypts and checks the whole file into [tmp] first; existing segments are never overwritten. Returns the number of new ones. */
-    fun restore(input: InputStream, root: File, tmp: File, pw: CharArray): Int {
+    fun restore(input: InputStream, root: File, tmp: File, pw: CharArray): Int = checked {
         try {
-            DataInputStream(input.buffered()).use { d ->
-                if (runCatching { d.readUTF() }.getOrNull() != MAGIC) throw IOException("not a WearLab backup")
-                val rounds = d.readInt(); if (rounds !in 1..5_000_000) throw IOException("not a WearLab backup")
-                val salt = ByteArray(16).also(d::readFully); val prefix = ByteArray(8).also(d::readFully); val k = key(pw, salt, rounds)
-                tmp.outputStream().buffered().use { o ->
-                    var i = 0
-                    while (true) {
-                        val last = d.readBoolean(); val len = d.readInt(); if (len !in 16..BLOCK + 16) throw WrongPassword()
-                        o.write(cipher(Cipher.DECRYPT_MODE, k, prefix, i++, last).doFinal(ByteArray(len).also(d::readFully)))
-                        if (last) break
-                    }
-                }
+            tmp.outputStream().buffered().use { decrypt(input, pw, it) }
+            var n = 0
+            entries(tmp.inputStream().buffered()) { name, z ->
+                val f = File(root, name)
+                if (!f.exists()) { f.parentFile!!.mkdirs(); val part = File(f.path + ".tmp"); part.outputStream().use { z.copyTo(it) }; part.renameTo(f); n++ }
             }
-            var n = 0; val name = Regex("${DailyFormat.PREFIX}\\w+/seg_\\w+\\.csv")
-            ZipInputStream(tmp.inputStream().buffered()).use { z ->
-                while (true) {
-                    val e = z.nextEntry ?: break
-                    if (!name.matches(e.name)) throw IOException("unexpected entry ${e.name}")
-                    val f = File(root, e.name); if (f.exists()) continue
-                    f.parentFile!!.mkdirs(); val part = File(f.path + ".tmp"); part.outputStream().use { z.copyTo(it) }; part.renameTo(f); n++
-                }
-            }
-            return n
-        } catch (e: GeneralSecurityException) { throw WrongPassword() } catch (e: EOFException) { throw WrongPassword() } finally { tmp.delete() }
+            n
+        } finally { tmp.delete() }
     }
 }

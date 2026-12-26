@@ -18,6 +18,7 @@ guava = "33.3.1-android"
 roborazzi = "1.46.1"
 robolectric = "4.14.1"
 orgJson = "20240303"
+composeDesktop = "1.7.3"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
@@ -29,6 +30,7 @@ activity-compose = { module = "androidx.activity:activity-compose", version.ref 
 coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 play-wearable = { module = "com.google.android.gms:play-services-wearable", version.ref = "playWearable" }
 coroutines-play = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-play-services", version.ref = "coroutines" }
+coroutines-swing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "coroutines" }
 junit = { module = "junit:junit", version.ref = "junit" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui-test = { module = "androidx.compose.ui:ui-test-junit4" }
@@ -48,6 +50,8 @@ robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectr
 org-json = { module = "org.json:json", version.ref = "orgJson" }
 
 [plugins]
+compose-desktop = { id = "org.jetbrains.compose", version.ref = "composeDesktop" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 android-application = { id = "com.android.application", version.ref = "agp" }

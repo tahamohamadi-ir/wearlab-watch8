@@ -55,16 +55,6 @@ class MainActivity : ComponentActivity() {
 
 private val DAY_PAGES = setOf("today", "sleep", "activity")
 
-private val ICON = mapOf(
-    "today" to "M7 3v18M12 6h7M12 12h5M12 18h7", "heart" to "M3 12h4l2-6 4 12 3-8 1.5 2H21", "sleep" to "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z",
-    "activity" to "M13 4.5a1.5 1.5 0 1 0 .01 0M7 11l4-3 3 2 1.5 3H19M11 14l3 2-1 5M10 15l-3 5", "mind" to "M12 21a9 9 0 1 0-9-9c0 2 .6 3.8 1.7 5.2L4 21l3.8-1A9 9 0 0 0 12 21ZM8.5 14c1.8 2 5.2 2 7 0",
-    "trends" to "M4 18V9M9 18V5M14 18v-7M19 18V8", "research" to "M10 3h4M11 3v6l-5 9a2 2 0 0 0 2 3h8a2 2 0 0 0 2-3l-5-9V3M8 15h8", "settings" to "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
-)
-
-@Composable
-private fun Icon(id: String, on: Boolean) { val k = LocalInk.current; val p = remember(id) { PathParser().parsePathString(ICON.getValue(id)).toPath() }
-    Canvas(Modifier.size(24.dp)) { scale(size.width / 24f, pivot = androidx.compose.ui.geometry.Offset.Zero) { drawPath(p, if (on) k.ink else k.mute, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)) } } }
-
 @Composable
 fun Root(s: Settings, full: Data?, start: String = "today", startDay: Int = -1) {
     val w = LocalWords.current; val k = LocalInk.current; val c = androidx.compose.ui.platform.LocalContext.current; val scope = rememberCoroutineScope()
@@ -97,7 +87,7 @@ fun Root(s: Settings, full: Data?, start: String = "today", startDay: Int = -1) 
             detectHorizontalDragGestures({ x = 0f }, { if (kotlin.math.abs(x) > 72.dp.toPx()) toDay((idx + if ((x < 0) != w.fa) 1 else -1).coerceIn(0, full.today)) }) { _, dx -> x += dx } }
         Column(Modifier.weight(1f).fillMaxWidth().then(swipe).verticalScroll(scroll).padding(horizontal = 18.dp).padding(top = 10.dp, bottom = 28.dp).widthIn(max = 640.dp)) {
             val empty = d != null && !d.demo && d.lastImport == null
-            if (page in DAY_PAGES && full != null && d != null && !empty) DayNav(d, full.today, toDay)
+            if (page in DAY_PAGES && full != null && d != null && !empty) DayNav(d, full.today, onDay = toDay)
             when {
                 page == "settings" -> SettingsScreen(s, act)
                 page == "research" -> { val rows by produceState<List<SessionRow>?>(null, d?.lastImport) { value = withContext(Dispatchers.IO) { sessions(Store.root(c)) } }; Research(d.takeIf { !empty }, rows) }
@@ -123,21 +113,8 @@ fun Root(s: Settings, full: Data?, start: String = "today", startDay: Int = -1) 
     ask?.let { (making, uri) -> Password(making, { ask = null }) { pw -> ask = null; note = w("در حال انجام", "Working"); scope.launch { note = withContext(Dispatchers.IO) { if (making) backup(c, uri, pw, w) else restore(c, uri, pw, w) }; if (!making) Repo.refresh(c) } } }
 }
 
-@Composable
-private fun Password(making: Boolean, onCancel: () -> Unit, onOk: (CharArray) -> Unit) { val w = LocalWords.current; var a by remember { mutableStateOf("") }; var b by remember { mutableStateOf("") }; val ok = if (making) a.length >= 8 && a == b else a.isNotEmpty()
-    AlertDialog(onCancel, { TextButton({ onOk(a.toCharArray()) }, enabled = ok) { Text(if (making) w("ساختن پشتیبان", "Create backup") else w("بازگرداندن", "Restore")) } }, dismissButton = { TextButton(onCancel) { Text(w("نه", "Cancel")) } },
-        title = { Text(if (making) w("رمز پشتیبان", "Backup password") else w("رمز این پشتیبان", "Password of this backup"), fontWeight = FontWeight.Bold, fontSize = 20.sp) },
-        text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { if (making) Text(w("دست‌کم ۸ نویسه. اگر فراموش شود، پشتیبان باز نمی‌شود؛ ما هم نسخه‌ای از آن نداریم.", "At least 8 characters. If it is forgotten the backup cannot be opened; there is no copy anywhere."), fontSize = 15.sp)
-            OutlinedTextField(a, { a = it }, label = { Text(w("رمز", "Password")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-            if (making) OutlinedTextField(b, { b = it }, label = { Text(w("تکرار رمز", "Repeat password")) }, singleLine = true, isError = b.isNotEmpty() && a != b, visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)) } }) }
-
 private fun backup(c: android.content.Context, u: Uri, pw: CharArray, w: com.wearlab.common.Words) = runCatching { c.contentResolver.openOutputStream(u, "wt")!!.use { Backup.write(Store.root(c), it, pw) } }
     .fold({ w("پشتیبان ساخته شد: ${w.num(it)} فایل.", "Backup created: $it files.") }, { w("پشتیبان ساخته نشد: ${it.message}", "Backup failed: ${it.message}") })
 
 private fun restore(c: android.content.Context, u: Uri, pw: CharArray, w: com.wearlab.common.Words) = runCatching { c.contentResolver.openInputStream(u)!!.use { Backup.restore(it, Store.root(c), File(c.cacheDir, "restore.zip"), pw) } }
     .fold({ w("${w.num(it)} فایل تازه برگشت.", "$it new files restored.") }, { if (it is Backup.WrongPassword) w("رمز درست نیست یا فایل خراب است. چیزی تغییر نکرد.", "Wrong password or damaged file. Nothing was changed.") else w("بازگرداندن نشد: ${it.message}", "Restore failed: ${it.message}") })
-
-private fun sessions(root: File): List<SessionRow> = root.listFiles { f -> f.isDirectory && !f.name.startsWith(DailyFormat.PREFIX) }.orEmpty().sortedByDescending { it.name }.map { d ->
-    val offer = runCatching { TransferProtocol.parseOffer(File(d, Store.OFFER_FILE).readBytes()).second }.getOrDefault(emptyList())
-    SessionRow(d.name, offer.count { f -> File(d, f.name).let { it.length() == f.size && TransferProtocol.sha256(it) == f.sha256 } }, offer.size, d.walkTopDown().filter { it.isFile }.sumOf { it.length() } / 1024)
-}
