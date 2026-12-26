@@ -78,4 +78,13 @@ class DailyDataTest {
         val x = DailyFormat.parse((DailyFormat.header("d", "a", 0) + DailyFormat.line(a.gone(500)) + DailyFormat.line(a) + DailyFormat.line(b)).lineSequence())
         assertEquals(0, x.badLines); assertEquals(3, x.events.size); assertEquals(listOf(b), DayEvent.live(x.events))
     }
+
+    /** Seen on the real watch: Health Services delivered each heart rate batch two or three times, also after the minute was written. */
+    @Test fun aBatchDeliveredAgainCountsOnce() {
+        val a = MinuteAggregator(); val t = 6_000_000L
+        for (k in 0 until 10) a.hrOnce(k * 1000L, t + k * 1000, 80.0)
+        assertEquals(10, a.drain(t / 60_000 + 1).single().hrN)
+        for (k in 0 until 12) a.hrOnce(k * 1000L, t + k * 1000 + 3, 80.0) // the clock calculation differs by milliseconds
+        assertEquals(2, a.drain(t / 60_000 + 1).single().hrN); assertTrue(a.drain(Long.MAX_VALUE).isEmpty())
+    }
 }

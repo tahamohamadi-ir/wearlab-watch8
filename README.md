@@ -4,7 +4,7 @@
 
 WearLab turns a consumer smartwatch into a data-acquisition platform that a researcher can defend: every sample is timestamped on two clocks, every stream is checksummed, every dropout is counted, and every dataset ships with an automatic synchronization/quality report. It records raw or low-level PPG, per-beat IBI, EDA, skin temperature, motion, barometer, light, GPS and device context on the watch itself, with configurable duty-cycled capture windows.
 
-> Status: **the recording layer (v0.4) is validated on hardware** (Galaxy Watch8 44 mm, SM-L330). The everyday apps for watch and phone (v0.9) are built and tested on the PC only and have not run on a device yet; the Windows app runs, so far with simulated data. Modelling, personalization and on-device inference are planned, not done. Nothing here is a medical device or makes clinical claims.
+> Status: **the recording layer (v0.4) is validated on hardware** (Galaxy Watch8 44 mm, SM-L330). The everyday apps for watch and phone (v0.9) had their first hours on real devices on 2026-12-26 (Watch8 and a Galaxy Note10+, Android 12): monitoring, automatic sending and the checksum confirmation work; steps, a night, battery life and the display-off test are still open. The Windows app runs, so far with simulated data. Modelling, personalization and on-device inference are planned, not done. Nothing here is a medical device or makes clinical claims.
 
 ## Why this exists
 
@@ -134,13 +134,14 @@ The next step turns the logger into an app for daily use. Design: `docs/design/p
 
 ![Today, an earlier day and Trends on the phone, drawn from simulated data](docs/design/phone.png)
 
-**v0.9 (built and tested on the PC; not yet run on the watch or phone):**
+**v0.9 (first run on watch and phone on 2026-12-26; not yet proven over a day and a night):**
 
 - *Watch:* all-day monitoring (steps and arm movement in hardware batches, heart rate/IBI continuously at night and one minute in ten by day, skin conductance, skin temperature, Health Services totals), restart after reboot, automatic checksum-verified sending, a glance with the day around the bezel, mood check, one question when heart rate rises without activity, last night, tile, complication. The research tools are under Menu > Research.
 - *Phone:* Today, Heart, Sleep, Activity, Mind, Trends, Research, Settings; Persian (RTL, Solar Hijri dates) and English; light and dark; password-encrypted backup and restore; sample data to look around. No account, no internet permission.
 - *New in 0.8:* earlier days (arrows, swipe, or from Trends), each judged only with what was known then; medication, coffee and notes in one tap on watch or phone, shown on the day ribbon; every entry can be corrected or deleted; when the watch last sent, and Get now.
 - *0.8.1, after a full review:* the backup script now includes everyday data and the phone and compares every checksum; opening the app during a recording no longer marks it interrupted; Health Services takes over when the Samsung sensor service does not answer; steps of an unfinished day are not called below usual; what was not measured is not called usual; the watch no longer marks rises in hours usually slept through.
 - *0.9, Windows app:* opens the encrypted backup of the phone (in memory only) or a copied folder, read only; one day in three columns, six weeks, two days side by side, data quality, CSV tables for statistics software. See [docs/desktop.md](docs/desktop.md).
+- *0.9.1, from the first hour on the watch:* Health Services delivers the same heart rate batch two or three times, so readings were counted twice (the means stayed right); each reading now counts once. Every segment also says how many heart readings were usable and why the others were not.
 - *Not there yet:* sleep stages and SpO2 from Samsung Health, workouts with GPS, reminders, the read-only web view for iPhone. The sampling schedule is provisional until the battery test.
 
 ## Attention study (Phase 10 software)

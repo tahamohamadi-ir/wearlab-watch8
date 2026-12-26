@@ -30,6 +30,10 @@ class MinuteAggregator {
     private fun bin(utcMs: Long) = bins.getOrPut(utcMs / 60_000) { Bin() }
 
     fun hr(utcMs: Long, bpm: Double) { if (bpm in 25.0..250.0) bin(utcMs).let { it.hrSum += bpm; it.hrN++ } }
+    private val seen = LinkedHashSet<Long>()
+
+    /** Health Services hands over the same batch two or three times. [id] = the sample's time since boot, equal in every copy. */
+    fun hrOnce(id: Long, utcMs: Long, bpm: Double) { if (seen.add(id)) { hr(utcMs, bpm); if (seen.size > 20_000) seen.iterator().let { it.next(); it.remove() } } }
     fun eda(utcMs: Long, uS: Double) { if (uS >= 0) bin(utcMs).let { it.edaSum += uS; it.edaN++ } }
     fun skin(utcMs: Long, c: Double) { if (c in 15.0..45.0) bin(utcMs).let { it.skinSum += c; it.skinN++ } }
     fun worn(utcMs: Long, on: Boolean) { wear[utcMs] = on }

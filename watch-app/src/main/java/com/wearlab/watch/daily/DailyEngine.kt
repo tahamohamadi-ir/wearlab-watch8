@@ -30,6 +30,9 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.util.Calendar
 
+/** One heart rate from Health Services; [bootMs] identifies it when it is delivered again. */
+class HsHeart(val bootMs: Long, val utcMs: Long, val bpm: Double)
+
 /** What the glance, tile and complication show. */
 data class DailyUi(
     val on: Boolean = false,
@@ -69,6 +72,8 @@ object DailyEngine {
     private val jobs = HashMap<SensorType, Job>()
     private var heartSince = 0L
     private var lastWhy = ""
+    /** What the heart sensor said since the last report: readings by status (1 = usable, -10 = arm moving ...) and usable beats. */
+    private val said = java.util.TreeMap<Int, Int>(); private var beatsOk = 0
     private var worn = true
     @Volatile private var looking = 0
     private var ticking: Job? = null
@@ -124,10 +129,10 @@ object DailyEngine {
     fun undo(c: Context, e: DayEvent) { app = c.applicationContext; scope.launch { store().append(DailyFormat.line(e.gone(System.currentTimeMillis()))) } }
 
     /** Values that Health Services delivers on its own schedule; they also cover the time when our optical sensor rests. */
-    fun passive(c: Context, hr: List<Pair<Long, Double>>, totals: List<DayTotal>, state: String?) {
+    fun passive(c: Context, hr: List<HsHeart>, totals: List<DayTotal>, state: String?) {
         app = c.applicationContext
         scope.launch {
-            if (jobs[SensorType.HR_IBI]?.isActive != true) hr.forEach { agg.hr(it.first, it.second) }
+            if (jobs[SensorType.HR_IBI]?.isActive != true) hr.forEach { agg.hrOnce(it.bootMs, it.utcMs, it.bpm) }
             store().append(totals.joinToString("") { DailyFormat.line(it) } + (state?.let { DailyFormat.line(DayEvent(System.currentTimeMillis(), "hs_state", JSONObject().put("state", it).toString())) } ?: ""))
         }
     }
@@ -234,6 +239,7 @@ object DailyEngine {
         when (s.sensor) {
             SensorType.HR_IBI -> {
                 heartSince = SystemClock.elapsedRealtime()
+                if (v[4] <= 0) said.merge(v[1].toInt(), 1, Int::plus); if (v[3] == 0.0 && v[1] == 1.0) beatsOk++
                 if (v[1] == 1.0 && v[4] <= 0) { agg.hr(t, v[0]); if (v[0] > 0 && t > _ui.value.hrAtMs) _ui.value = _ui.value.copy(hr = v[0].toInt(), hrAtMs = t, error = null) }
                 if (v[4] >= 0) agg.beat(t, v[2].toInt(), v[3] == 0.0 && v[1] == 1.0)
             }
@@ -284,7 +290,10 @@ object DailyEngine {
     private fun write(beforeMin: Long) {
         val rows = agg.drain(beforeMin, DeviceInfo.batteryPercent(app) ?: -1)
         val beats = agg.drainBeats(all = beforeMin == Long.MAX_VALUE)
-        store().append(rows.joinToString("") { DailyFormat.line(it) } + beats.joinToString("") { DailyFormat.line(it) })
+        // Why a minute has no heart rate is part of the data: sensor silent, arm moving or poor contact.
+        val why = if (said.isEmpty()) "" else DailyFormat.line(DayEvent(System.currentTimeMillis(), "heart_status", JSONObject().put("readings", JSONObject(said.mapKeys { it.key.toString() })).put("beats", beatsOk).toString()))
+        said.clear(); beatsOk = 0
+        store().append(why + rows.joinToString("") { DailyFormat.line(it) } + beats.joinToString("") { DailyFormat.line(it) })
         addToday(rows)
     }
 

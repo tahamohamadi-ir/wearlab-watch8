@@ -29,7 +29,7 @@ compose.desktop.application {
     nativeDistributions {
         targetFormats(TargetFormat.Msi)
         packageName = "WearLab"
-        packageVersion = "0.9.0"
+        packageVersion = "0.9.1"
         description = "WearLab for Windows"
         vendor = "WearLab"
         windows { iconFile.set(project.file("wearlab.ico")); perUserInstall = true; menu = true; shortcut = true; dirChooser = true; upgradeUuid = "5b1f7c0e-6f0a-4a57-9b52-3a5d1c7e9f21" }

@@ -74,7 +74,7 @@ class DailyReceiver : BroadcastReceiver() {
 class PassiveService : PassiveListenerService() {
     override fun onNewDataPointsReceived(d: DataPointContainer) {
         val boot = Instant.ofEpochMilli(System.currentTimeMillis() - android.os.SystemClock.elapsedRealtime())
-        val hr = d.getData(DataType.HEART_RATE_BPM).map { it.getTimeInstant(boot).toEpochMilli() to it.value }.filter { it.second > 0 }
+        val hr = d.getData(DataType.HEART_RATE_BPM).filter { it.value > 0 }.map { HsHeart(it.timeDurationFromBoot.toMillis(), it.getTimeInstant(boot).toEpochMilli(), it.value) }
         // a total that arrives after midnight still belongs to the day it was counted in
         fun day(p: IntervalDataPoint<*>) = p.getEndInstant(boot).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toString()
         val totals = listOfNotNull(
