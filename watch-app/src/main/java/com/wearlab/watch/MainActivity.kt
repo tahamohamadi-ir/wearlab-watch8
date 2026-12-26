@@ -51,9 +51,9 @@ class MainActivity : ComponentActivity() {
     private var route by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: android.content.Intent) { super.onNewIntent(intent); intent.getStringExtra("route")?.takeIf { it in ROUTES || it == "glance" }?.let { route = it } }
-    private companion object { val ROUTES = setOf("ask", "mood", "night", "log") }
+    private companion object { val ROUTES = setOf("ask", "mood", "night", "log", "workout", "focus") }
 
-    override fun onStart() { super.onStart(); com.wearlab.watch.daily.DailyService.startIfEnabled(this) }
+    override fun onStart() { super.onStart(); com.wearlab.watch.daily.DailyService.startIfEnabled(this); com.wearlab.watch.daily.Workouts.recover(this) }
 
     /** Android only grants background sensor access in a second, separate request after the foreground one. */
     private fun requestBackgroundSensors() {

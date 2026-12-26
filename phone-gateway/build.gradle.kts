@@ -31,8 +31,8 @@ android {
         applicationId = "com.wearlab.watch"
         minSdk = 26
         targetSdk = 34
-        versionCode = 12
-        versionName = "0.9.2"
+        versionCode = 13
+        versionName = "0.10.0"
     }
     // Screens, charts and the model are shared with the Windows app (see docs/desktop.md).
     sourceSets["main"].kotlin.srcDir("../shared/src/main/kotlin")

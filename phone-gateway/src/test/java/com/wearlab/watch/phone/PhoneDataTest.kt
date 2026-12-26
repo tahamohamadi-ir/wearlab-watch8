@@ -157,4 +157,19 @@ class PhoneDataTest {
         assertArrayEquals(a.dayStart, b.dayStart); assertArrayEquals(a.r.t.hr, b.r.t.hr, 1e-9); assertArrayEquals(a.r.t.steps, b.r.t.steps); assertArrayEquals(a.r.t.worn, b.r.t.worn); assertArrayEquals(a.r.t.hrv5, b.r.t.hrv5, 1e-9)
         assertTrue(a.r.t.hrv5.any { !it.isNaN() }); assertEquals(a.r.nowMin, b.r.nowMin); assertEquals(a.entries.map { it.e }, b.entries.map { it.e }); assertEquals(1, b.entries.size); assertEquals(a.battery, b.battery)
     }
+
+    @Test fun aWorkoutFromTheWatchIsShownAndCanBeTakenBack() = tehran {
+        val now = 1798012800000L; val ds = Repo.dayStarts(now, 2); val db = db(); val m = ds[1] / 60_000
+        val e = Recorded(ds[1] + 9 * 3600_000, ds[1] + 9 * 3600_000 + 1_800_000, "bike", 1800, 9000.0, null, 120.0, 140.0, listOf(Fix(0, 35.7, 51.4), Fix(60, 35.71, 51.4))).event()
+        Importer(db).import("d/a", seg((0L until 660).map { MinuteRow(m + it, true, 60.0, 1, battery = 90) }, e = listOf(e, DayEvent(ds[1] + 1, "workout", "{}"), DayEvent(ds[1] + 2, "setting", """{"mode":"saver"}"""), DayEvent(ds[1] + 3, "heart_status", "{}"))))
+        val d = Repo.load(db.dao(), now, 0); assertEquals(listOf("bike"), d.r.workouts.map { it.kind }); assertEquals(540, d.r.workouts[0].start); assertEquals(1, d.ofDay.size); assertEquals(90, d.r.t.battery[600])
+        val s = Settings(modeAt = 5); assertEquals("saver", Repo.adopt(s, d)!!.mode); assertNull(Repo.adopt(s.copy(modeAt = now), d)); assertNull(Repo.adopt(Repo.adopt(s, d)!!, d))
+        val root = tmp(); Repo.write(root, db.dao(), listOf(d.ofDay[0].e), null); Importer(db).importAll(root)
+        assertTrue(Repo.load(db.dao(), now, 0).r.workouts.isEmpty())
+    }
+
+    @Test fun theWatchReceivesGoalModeAndReminders() {
+        val d = Repo.load(db().dao(), 1798012800000L, 0); val j = Repo.summary(d, Settings(mode = "detail", modeAt = 7, goal = 8000, medAt = listOf(480), moodAsk = 1, move = true))
+        assertEquals("detail", j.getJSONObject("plan").getString("mode")); assertEquals(7L, j.getJSONObject("plan").getLong("mode_at")); assertEquals(8000, j.getInt("goal")); assertEquals("""{"med":[480],"mood":[900],"move":true}""", j.getJSONObject("remind").toString())
+    }
 }

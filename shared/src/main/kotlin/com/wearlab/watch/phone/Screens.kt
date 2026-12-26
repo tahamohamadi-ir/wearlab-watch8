@@ -19,13 +19,14 @@ import androidx.compose.ui.unit.sp
 import com.wearlab.common.Words
 import com.wearlab.common.daily.Daily
 import com.wearlab.common.daily.Daily.State
+import com.wearlab.common.daily.DailyPlan
 import com.wearlab.common.daily.Workout
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class Act(
     val go: (String) -> Unit, val tag: (Data, Daily.Rise, String) -> Unit, val mood: (Int, Int, Int) -> Unit, val day: (Int) -> Unit, val pull: () -> Unit, val settings: (Settings) -> Unit,
-    val backup: () -> Unit, val restore: () -> Unit, val deleteAll: () -> Unit,
+    val backup: () -> Unit, val restore: () -> Unit, val deleteAll: () -> Unit, val export: () -> Unit = {},
 )
 
 val TAGS = listOf("coffee" to ("قهوه" to "Coffee"), "work" to ("کار فشرده" to "Busy work"), "worry" to ("نگرانی" to "Worry"), "heat" to ("گرما" to "Heat"), "good" to ("خبر خوب" to "Good news"), "unsure" to ("یادم نیست" to "Not sure"))
@@ -68,7 +69,7 @@ fun Today(d: Data, a: Act, pull: PullUi, at: Int, onAt: (Int) -> Unit, open: (Dr
         d.past -> w("ساعت ${w.num(r.wornShare[d.today] * 100)}٪ این روز روی مچ بود.", "The watch was worn for ${w.num(r.wornShare[d.today] * 100)}% of this day.")
         else -> w("داده تا ${w.clock(r.nowMin - 1)} رسیده؛ ساعت ${w.num(r.wornShare[d.today] * 100)}٪ این مدت روی مچ بود.", "Data up to ${w.clock(r.nowMin - 1)}; the watch was worn for ${w.num(r.wornShare[d.today] * 100)}% of that time.")
     }, Modifier.padding(bottom = 6.dp))
-    if (!d.past && !d.demo && !d.viewer) WatchLine(d, pull, System.currentTimeMillis(), a.pull)
+    if (!d.past && !d.demo && !d.viewer) WatchLine(d, pull, System.currentTimeMillis(), { a.go("battery") }, a.pull)
     if (!d.viewer) for (x in r.rises.filter { d.tagOf(it) == null }.takeLast(2)) Card {
         Text(w("ساعت ${w.clock(x.start)} چه خبر بود؟", "What was going on at ${w.clock(x.start)}?"), fontWeight = FontWeight.Bold)
         FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for ((key, t) in TAGS) Chip(w(t.first, t.second), false) { a.tag(d, x, key) } }
@@ -123,25 +124,28 @@ fun SleepScreen(d: Data) { val w = LocalWords.current; val r = d.r; val s = r.sl
 }
 
 @Composable
-fun Activity(d: Data) { val w = LocalWords.current; val k = LocalInk.current; val r = d.r; val st = r.steps[d.today]; val wk = r.active.takeLast(7); val mo = wk.sumOf { it.moderate }; val vi = wk.sumOf { it.vigorous * 2 }; val tw = r.workouts.filter { it.day == d.today }
-    var open by remember(d) { mutableIntStateOf(-1) }
-    Headline((st?.let { w("${w.num(it)} قدم", "${w.num(it)} steps") } ?: (if (d.past) w("از این روز قدمی ثبت نشده", "No steps recorded this day") else w("هنوز قدمی برای امروز نیست", "No steps for today yet"))) + when { tw.any { it.run } -> w(" و یک دویدن", " and a run"); tw.isNotEmpty() -> w(" و ${w.num(tw.size)} پیاده‌روی", if (tw.size == 1) " and a walk" else " and ${tw.size} walks"); else -> "" })
+fun Activity(d: Data, goal: Int = 0) { val w = LocalWords.current; val k = LocalInk.current; val r = d.r; val st = r.steps[d.today]; val wk = r.active.takeLast(7); val mo = wk.sumOf { it.moderate }; val vi = wk.sumOf { it.vigorous * 2 }; val tw = r.workouts.filter { it.day == d.today }
+    val list = r.workouts.takeLast(6).reversed(); var open by remember(d) { mutableIntStateOf(list.indexOfFirst { it.day == d.today && it.rec != null }) } // one started today is open at once
+    Headline((st?.let { w("${w.num(it)} قدم", "${w.num(it)} steps") } ?: (if (d.past) w("از این روز قدمی ثبت نشده", "No steps recorded this day") else w("هنوز قدمی برای امروز نیست", "No steps for today yet"))) + when { tw.isEmpty() -> ""; tw.all { it.kind == "run" } && tw.size == 1 -> w(" و یک دویدن", " and a run"); tw.all { it.kind == "walk" } -> w(" و ${w.num(tw.size)} پیاده‌روی", if (tw.size == 1) " and a walk" else " and ${tw.size} walks"); else -> w(" و ${w.num(tw.size)} ورزش", if (tw.size == 1) " and a workout" else " and ${tw.size} workouts") })
+    if (goal > 0 && st != null) { Bar((st / goal).toFloat().coerceIn(0f, 1f) to k.act); Muted(if (st >= goal) w("از هدف ${w.num(goal)} قدم گذشت.", "Past your goal of ${w.num(goal)} steps.") else w("${w.num(goal - st)} قدم تا هدف ${w.num(goal)}", "${w.num(goal - st)} steps to your goal of ${w.num(goal)}"), size = 14) }
     r.judged.getValue("steps").let { if (it.range.ready) Muted(w("یک روز معمولی شما ${w.num(Math.round(it.range.median / 100) * 100.0)} قدم است.", "An ordinary day of yours has ${w.num(Math.round(it.range.median / 100) * 100.0)} steps.")) }
     StepsChart(remember(d) { d.stepsByHour(d.today) })
     val tot = maxOf(150, mo + vi).toFloat()
     Caption(w("دقیقه‌های فعال، ۷ روز", "Active minutes, 7 days"), strong("", w.num(mo + vi), w(" از ۱۵۰", " of 150"))); Bar(mo / tot to k.act, vi / tot to k.sleep)
     Key(k.act to w("متوسط ", "moderate ") + w.num(mo), k.sleep to w("شدید، دو برابر حساب می‌شود ", "vigorous, counted double ") + w.num(vi))
-    Muted(w("مرز ۱۵۰ دقیقه در هفته توصیه‌ی سازمان جهانی بهداشت است. دقیقه‌ها از سرعت قدم حساب می‌شوند، پس دوچرخه و وزنه در آن نیست.", "150 minutes a week is the World Health Organization guideline. Minutes are counted from step rate, so cycling and weights are not included."), Modifier.padding(top = 6.dp), 14)
+    Muted(w("مرز ۱۵۰ دقیقه در هفته توصیه‌ی سازمان جهانی بهداشت است. دقیقه‌ها از سرعت قدم حساب می‌شوند، پس دوچرخه و وزنه در آن نیست، حتی اگر روی ساعت ثبتشان کرده باشید.", "150 minutes a week is the World Health Organization guideline. Minutes are counted from step rate, so cycling and weights are not included, even when recorded on the watch."), Modifier.padding(top = 6.dp), 14)
     if (d.n >= 28) { val l7 = r.load.takeLast(7).average(); val l28 = r.load.takeLast(28).average()
         Caption(w("بار تمرین", "Training load"), strong("", w.num(l7), w(" در روز، این ۷ روز", " a day, these 7 days")))
         Muted(w("میانگین چهار هفته ${w.num(l28)} است. ", "Your four-week average is ${w.num(l28)}. ") + if (l28 < 1) "" else if (abs(l7 / l28 - 1) < .2) w("این هفته شبیه همیشه است.", "This week is much like usual.") else if (l7 < l28) w("این هفته سبک‌تر است.", "This week is lighter.") else w("این هفته سنگین‌تر است.", "This week is heavier."), size = 14) }
-    H3(w("پیاده‌روی و دویدن", "Walks and runs")); val list = r.workouts.takeLast(6).reversed()
-    if (list.isEmpty()) Muted(w("راه رفتنِ ده دقیقه یا بیشتر خودش اینجا می‌آید.", "Walking for ten minutes or more appears here by itself."))
-    list.forEachIndexed { i, x -> Line("${if (x.run) w("دویدن", "Run") else w("پیاده‌روی", "Walk")}${w("، ", ", ")}${w.dur(x.minutes)}", (if (x.day == d.today && !d.past) w("امروز", "Today") else w.weekday(d.dayStart[x.day])) + " " + w.clock(x.start), if (x.hrMean.isNaN()) "" else "${w.num(x.hrMean)} bpm") { open = if (open == i) -1 else i }; if (open == i) WorkoutCard(x, d) }
+    H3(w("ورزش‌ها", "Workouts"))
+    if (list.isEmpty()) Muted(w("راه رفتنِ ده دقیقه یا بیشتر خودش اینجا می‌آید. برای مسافت و مسیر، ورزش را از منوی ساعت شروع کنید.", "Walking for ten minutes or more appears here by itself. For distance and route, start a workout in the watch menu."))
+    list.forEachIndexed { i, x -> Line("${sportName(w, x.kind)}${w("، ", ", ")}${x.rec?.meters?.takeIf { it >= 50 }?.let { distance(w, it) } ?: w.dur(x.minutes)}", (if (x.day == d.today && !d.past) w("امروز", "Today") else w.weekday(d.dayStart[x.day])) + " " + w.clock(x.start) + if (x.rec == null) w("، از روی قدم‌ها", ", found from steps") else "", if (x.hrMean.isNaN()) "" else "${w.num(x.hrMean)} bpm") { open = if (open == i) -1 else i }; if (open == i) WorkoutCard(x, d) }
 }
 
 @Composable
 private fun WorkoutCard(x: Workout, d: Data) { val w = LocalWords.current; val k = LocalInk.current; Card {
+    x.rec?.let { r -> if (r.route.size > 1) { RouteLine(r.route); Muted(w("فقط خط مسیر؛ نقشه‌ای از اینترنت گرفته نمی‌شود.", "The route line only; no map is loaded from the internet."), Modifier.padding(bottom = 6.dp), 13) }
+        Text(listOfNotNull(w("زمان ", "Time ") + w.dur((r.activeSec + 30) / 60), r.pace?.let { p -> val q = p.roundToInt(); if (r.kind == "bike") w("سرعت ${w.num(3600 / p, 1)} کیلومتر در ساعت", "speed ${w.num(3600 / p, 1)} km/h") else w("هر کیلومتر ${w.num(q / 60)}:${w.two(q % 60)}", "${q / 60}:${w.two(q % 60)} per km") }, r.kcal?.let { "\u2066${w.num(it)} kcal\u2069" }).joinToString(w("، ", ", ")), fontSize = 15.sp) }
     if (x.hr.count { !it.isNaN() } < 3) Muted(w("ضربان این تمرین اندازه‌گیری نشده است.", "Heart rate was not measured during this one."), size = 14)
     else { WorkoutLine(x.hr); val t = maxOf(1, x.zones.sum()).toFloat()
         Muted("${w("بیشینه", "Max")} ${w.num(x.hrMax)} bpm   ${w("بار", "Load")} ${w.num(x.load)}", size = 14)
@@ -160,6 +164,8 @@ fun Mind(d: Data, a: Act) { val w = LocalWords.current; val names = listOf(w("ت
     }
     val f = d.mood["focus"] ?: List(d.n) { null }
     Caption(w("تمرکز، شش هفته", "Focus, six weeks"), strong(w.short(d.dayStart[sel]) + "  ", f[sel]?.let { w.num(it, 1) } ?: "–")); DayLine(d, f, null, true, sel, 120.dp, w("تمرکز، روز به روز", "Focus by day")) { sel = it }
+    val ft = d.entries.filter { it.e.type == "focus" && it.day in d.today - 6..d.today }
+    if (ft.isNotEmpty()) Line(w("زمان تمرکز، ۷ روز", "Focus time, 7 days"), w("${w.num(ft.size)} بار", if (ft.size == 1) "once" else "${ft.size} times"), w.dur(ft.sumOf { it.j.optInt("minutes") }))
     H3(w("چه چیزهایی با هم می‌آیند", "What goes together")); val days = f.count { it != null }
     if (d.r.together.isEmpty()) Muted(if (days < 21) w("بعد از ۲۱ روز ثبت حال محاسبه می‌شود؛ تا حالا ${w.num(days)}.", "Computed after 21 days with a mood check; $days so far.") else w("در داده‌ی شما هنوز رابطه‌ی روشنی دیده نمی‌شود. این هم یک نتیجه است.", "No clear relation shows in your data yet. That is a result too."))
     else { Muted(w("از ${w.num(days)} روز و ${w.num(d.r.together[0].tested)} جفت بررسی‌شده. هم‌زمانی است، نه علت؛ و از هر ده مورد حدود یکی ممکن است تصادفی باشد.", "From $days days and ${d.r.together[0].tested} pairs tested. Together, not because of; about one in ten may be chance."), Modifier.padding(bottom = 6.dp), 14)
@@ -204,16 +210,23 @@ fun Research(d: Data?, sessions: List<SessionRow>?, none: String? = null) { val 
 }
 
 @Composable
-fun SettingsScreen(s: Settings, a: Act) { val w = LocalWords.current; var ask by remember { mutableStateOf(false) }
+fun SettingsScreen(s: Settings, a: Act) { val w = LocalWords.current; val mode = DailyPlan.Mode.of(s.mode); var ask by remember { mutableStateOf(false) }
     Headline(w("تنظیمات", "Settings")); H3(w("نمایش", "Display"))
     Choice(w("زبان", "Language"), listOf("auto" to w("مثل گوشی", "Like the phone"), "fa" to "فارسی", "en" to "English"), s.lang) { a.settings(s.copy(lang = it)) }
     Choice(w("رنگ زمینه", "Appearance"), listOf("auto" to w("مثل گوشی", "Like the phone"), "light" to w("روشن", "Light"), "dark" to w("تیره", "Dark")), s.theme) { a.settings(s.copy(theme = it)) }
     H3(w("پایش روی ساعت", "Monitoring on the watch"))
     Toggle(w("شب: ضربان و HRV پیوسته", "Night: continuous heart rate and HRV"), w("از ۲۲ تا ۹؛ برای مقایسه‌ی شب‌ها لازم است", "22:00 to 9:00; needed to compare nights"), s.night) { a.settings(s.copy(night = it)) }
-    Toggle(w("روز: ضربان و رسانایی پوست", "Day: heart rate and skin conductance"), w("یک دقیقه در هر ده دقیقه؛ زیر ۲۰٪ باتری متوقف می‌شود", "One minute in ten; pauses below 20% battery"), s.day) { a.settings(s.copy(day = it)) }
+    Toggle(w("روز: ضربان و رسانایی پوست", "Day: heart rate and skin conductance"), w("یک دقیقه در هر ${w.num(mode.everyMin)} دقیقه؛ زیر ۲۰٪ باتری متوقف می‌شود", "One minute in ${mode.everyMin}; pauses below 20% battery"), s.day) { a.settings(s.copy(day = it)) }
+    Line(w("باتری و حالت اندازه‌گیری", "Battery and measuring mode"), w("مصرف، تخمین و صرفه‌جویی", "Use, estimate and saving"), modeName(w, mode)) { a.go("battery") }
+    H3(w("هدف و یادآور", "Goal and reminders")); Muted(w("یادآورها روی ساعت می‌آیند، وقتی پایش روزانه روشن است. همه از اول خاموش‌اند و از دست رفتنشان جایی شمرده نمی‌شود.", "Reminders appear on the watch while all-day monitoring is on. All are off at first, and a missed one is not counted anywhere."), Modifier.padding(bottom = 8.dp), 14)
+    Choice(w("هدف قدم در روز", "Daily step goal"), listOf(0 to w("ندارم", "None")) + listOf(4000, 6000, 8000, 10_000, 12_000).map { it to w.num(it) }, s.goal) { a.settings(s.copy(goal = it)) }
+    Times(w("یادآور دارو", "Medication reminder"), w("با دکمه‌ی «خوردم» همان لحظه ثبت می‌شود. جای زنگ حیاتی را نمی‌گیرد.", "Taken logs it at once. Not a replacement for a critical alarm."), s.medAt) { a.settings(s.copy(medAt = it)) }
+    Choice(w("یادآور ثبت حال", "Mood check reminder"), listOf(0 to w("خاموش", "Off")) + (1..3).map { it to w("${w.num(it)} بار در روز", if (it == 1) "Once a day" else "$it times a day") }, s.moodAsk) { a.settings(s.copy(moodAsk = it)) }
+    Toggle(w("پیشنهاد کمی راه رفتن", "Suggest a short walk"), w("بعد از یک ساعت تقریباً بی‌قدم، بین ۱۰ تا ۲۱", "After an hour with hardly a step, between 10:00 and 21:00"), s.move) { a.settings(s.copy(move = it)) }
     Toggle(w("سؤال هنگام بالا رفتن ضربان", "Ask when heart rate rises"), w("حداکثر دو بار در روز، بین ۹ تا ۲۲", "At most twice a day, between 9:00 and 22:00"), s.prompts) { a.settings(s.copy(prompts = it)) }
     Choice(w("بیشینه‌ی ضربان، برای ناحیه‌های تمرین", "Highest heart rate, for training zones"), listOf(0 to w("نمی‌دانم", "Not known")) + (160..210 step 10).map { it to w.num(it) }, s.hrMax) { a.settings(s.copy(hrMax = it)) }
     H3(w("داده‌ی شما", "Your data")); Line(w("ساختن پشتیبان رمزشده", "Create an encrypted backup"), w("داده‌ی روزانه، در جایی که خودتان انتخاب می‌کنید. ضبط‌های پژوهشی در آن نیست.", "Everyday data, to a place you choose. Research recordings are not included."), onClick = a.backup)
+    Line(w("خروجی جدول برای اکسل یا پزشک", "Export a table for Excel or a doctor"), w("هر روز یک سطر، CSV بدون رمز. نام دارو و متن یادداشت‌ها در آن نیست.", "One row per day, CSV without a password. Names of medication and the text of notes are left out."), onClick = a.export)
     Line(w("بازگرداندن پشتیبان", "Restore a backup"), w("چیزی را رونویسی نمی‌کند", "Overwrites nothing"), onClick = a.restore)
     Toggle(w("نمایش با داده‌ی نمونه", "Show sample data"), w("۵۷ روز شبیه‌سازی؛ جدا از داده‌ی شما", "57 simulated days, separate from yours"), s.demo) { a.settings(s.copy(demo = it)) }
     Line(w("پاک کردن داده‌ی روزانه از این گوشی", "Delete everyday data from this phone"), w("ساعت و ضبط‌های پژوهشی دست نمی‌خورند", "The watch and research recordings are not touched")) { ask = true }

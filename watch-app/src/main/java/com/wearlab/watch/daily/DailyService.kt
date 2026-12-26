@@ -67,7 +67,17 @@ class DailyService : Service() {
 
 /** Alarm tick, reboot and app update: all three only make sure monitoring is running. */
 class DailyReceiver : BroadcastReceiver() {
-    override fun onReceive(c: Context, i: Intent) { if (i.action == DailyEngine.ACTION_TICK && DailyEngine.ui.value.on) DailyEngine.poke() else DailyService.startIfEnabled(c) }
+    companion object { const val MED_TAKEN = "com.wearlab.watch.MED_TAKEN"; const val MED_LATER = "com.wearlab.watch.MED_LATER"; const val MED_AGAIN = "com.wearlab.watch.MED_AGAIN"; const val FOCUS_END = "com.wearlab.watch.FOCUS_END" }
+
+    override fun onReceive(c: Context, i: Intent) { when (i.action) {
+        MED_TAKEN -> { Notices.cancel(c, Notices.MED); DailyEngine.event(c, com.wearlab.common.daily.DayEvent.LOG, org.json.JSONObject().put("kind", "med").apply { /* with several names it is not known which one */ DailyPrefs.summary(c)?.meds?.singleOrNull()?.let { put("name", it) } }) }
+        MED_LATER -> { Notices.cancel(c, Notices.MED); Notices.at(c, 10 * 60_000L, MED_AGAIN) }
+        MED_AGAIN -> Notices.show(c, "med")
+        FOCUS_END -> Focus.ring(c)
+        else -> { if (i.action != DailyEngine.ACTION_TICK) Focus.ring(c); tick(c, i) }
+    } }
+
+    private fun tick(c: Context, i: Intent) { if (i.action == DailyEngine.ACTION_TICK && DailyEngine.ui.value.on) DailyEngine.poke() else DailyService.startIfEnabled(c) }
 }
 
 /** Battery-cheap data from Health Services: heart rate at its own pace, calories, floors, its own step total, asleep/awake. */

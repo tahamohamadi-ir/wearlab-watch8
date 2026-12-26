@@ -11,21 +11,24 @@ class DayTable(val n: Int) {
     val skin = DoubleArray(n * Daily.DAY) { Double.NaN }
     /** Minutes in which the watch recorded anything (worn or not); the rest is a hole in the data. */
     val seen = BooleanArray(n * Daily.DAY)
+    /** Battery of the watch in percent, -1 = unknown. */
+    val battery = IntArray(n * Daily.DAY) { -1 }
     /** RMSSD of each 5-minute segment, by its start index / 5. */
     val hrv5 = DoubleArray(n * Daily.DAY / 5) { Double.NaN }
 
-    fun set(i: Int, r: MinuteRow) { hr[i] = r.hr; steps[i] = r.steps; worn[i] = r.worn; angle[i] = r.angle; move[i] = r.move; skin[i] = r.skin; seen[i] = true }
+    fun set(i: Int, r: MinuteRow) { hr[i] = r.hr; steps[i] = r.steps; worn[i] = r.worn; angle[i] = r.angle; move[i] = r.move; skin[i] = r.skin; seen[i] = true; battery[i] = r.battery }
 
     /** The first [k] days only: what was known at the end of day k - 1. */
     fun take(k: Int) = DayTable(k).also { o ->
         val e = k * Daily.DAY
         hr.copyInto(o.hr, 0, 0, e); steps.copyInto(o.steps, 0, 0, e); worn.copyInto(o.worn, 0, 0, e); angle.copyInto(o.angle, 0, 0, e); move.copyInto(o.move, 0, 0, e)
-        skin.copyInto(o.skin, 0, 0, e); seen.copyInto(o.seen, 0, 0, e); hrv5.copyInto(o.hrv5, 0, 0, e / 5)
+        skin.copyInto(o.skin, 0, 0, e); seen.copyInto(o.seen, 0, 0, e); hrv5.copyInto(o.hrv5, 0, 0, e / 5); battery.copyInto(o.battery, 0, 0, e)
     }
 }
 
 class Sleep(val start: Int, val end: Int, val asleepMin: Int)
-class Workout(val day: Int, val start: Int, val minutes: Int, val run: Boolean, val hr: List<Double>, val zones: IntArray, val load: Double) {
+class Workout(val day: Int, val start: Int, val minutes: Int, val run: Boolean, val hr: List<Double>, val zones: IntArray, val load: Double, val rec: Recorded? = null) {
+    val kind get() = rec?.kind ?: if (run) "run" else "walk"
     val hrMean = hr.filter { !it.isNaN() }.average()
     val hrMax = hr.filter { !it.isNaN() }.maxOrNull() ?: Double.NaN
 }
@@ -33,7 +36,7 @@ class Workout(val day: Int, val start: Int, val minutes: Int, val run: Boolean, 
 class Judged(val value: Double?, val range: Daily.Range, val growing: Boolean = false) { val state = Daily.compare(value, range).let { if (growing && it == Daily.State.BELOW) Daily.State.LEARNING else it } }
 
 /** Everything the phone shows, computed in one pass over the minute table. Same steps as `simulate.analyse` in Python. */
-class DailyReport(val t: DayTable, val nowMin: Int, mood: Map<String, List<Double?>> = emptyMap(), hrMax: Double = 190.0) {
+class DailyReport(val t: DayTable, val nowMin: Int, mood: Map<String, List<Double?>> = emptyMap(), hrMax: Double = 190.0, recorded: List<Pair<Int, Recorded>> = emptyList()) {
     val n = t.n
     val today = n - 1
     private val still = Daily.sustainedInactivity(t.angle, t.worn, t.move)
@@ -60,18 +63,20 @@ class DailyReport(val t: DayTable, val nowMin: Int, mood: Map<String, List<Doubl
     /** A day that was mostly not recorded has no step count worth comparing. */
     val steps: List<Double?> = List(n) { d -> if (wornShare[d] < 0.25) null else day(d).sumOf { t.steps[it] }.toDouble() }
 
+    /** Found in the steps, and started by the wearer ([recorded]: minute of the table, workout); what was recorded is not counted a second time. */
     val workouts: List<Workout> = (0 until n).flatMap { d ->
         val rest = restHr[d] ?: Daily.ownRange(restHr).median.takeIf { !it.isNaN() } ?: 55.0; val o = d * Daily.DAY
-        Daily.bouts(t.steps, o, o + Daily.DAY).map { b ->
-            val seg = (b.start until b.end).map { t.hr[o + it] }
-            Workout(d, b.start, b.end - b.start, b.run, seg, Daily.hrZones(seg, rest, hrMax), Daily.trimp(seg, rest, hrMax))
-        }
+        fun one(start: Int, end: Int, run: Boolean, rec: Recorded?): Workout { val seg = (start until end).map { t.hr.getOrElse(o + it) { Double.NaN } }; return Workout(d, start, end - start, run, seg, Daily.hrZones(seg, rest, hrMax), Daily.trimp(seg, rest, hrMax), rec) }
+        val own = recorded.filter { it.first / Daily.DAY == d }.map { (i, r) -> one(i - o, i - o + maxOf(1, ((r.endMs - r.startMs + 59_999) / 60_000).toInt()), r.kind == "run", r) }
+        (own + Daily.bouts(t.steps, o, o + Daily.DAY).filter { b -> own.none { minOf(b.end, it.start + it.minutes) - maxOf(b.start, it.start) > (b.end - b.start) / 2 } }.map { one(it.start, it.end, it.run, null) }).sortedBy { it.start }
     }
     val load = DoubleArray(n).also { l -> workouts.forEach { l[it.day] += it.load } }
 
     val band = Daily.hourlyBand(t.hr, t.steps, today)
+    /** Asleep, or a raised heart rate has a known reason: a recorded workout and the half hour after it. */
+    private fun known(r: List<Pair<Int, Recorded>>) = asleep.copyOf().also { a -> for ((i, x) in r) a.fill(true, i.coerceIn(0, a.size), (i + ((x.endMs - x.startMs) / 60_000).toInt() + 31).coerceIn(0, a.size)) }
     val sleepingHours = Daily.sleepingHours(t.hr, t.steps, asleep, today)
-    val rises = Daily.unexplainedRises(t.hr, t.steps, Array(24) { h -> if (h in sleepingHours) null else band[h] }, asleep, today * Daily.DAY, today * Daily.DAY + Daily.DAY)
+    val rises = Daily.unexplainedRises(t.hr, t.steps, Array(24) { h -> if (h in sleepingHours) null else band[h] }, known(recorded), today * Daily.DAY, today * Daily.DAY + Daily.DAY)
     val judged = mapOf("rest_hr" to restHr, "night_hr" to nightHr, "hrv" to hrv, "skin_temp" to skin, "sleep_min" to sleepMin, "steps" to steps)
         .mapValues { (k, v) -> Judged(v.last(), Daily.ownRange(v.dropLast(1)), k == "steps" && nowMin < Daily.DAY) }
     val hrvTrend = Daily.hrvTrend(hrv)

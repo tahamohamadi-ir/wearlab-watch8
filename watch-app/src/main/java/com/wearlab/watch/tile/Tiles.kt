@@ -57,7 +57,7 @@ class DayTile : TileService() {
         else {
             col.addContent(text(n.hr?.let { w.num(it) } ?: "–", 48f, if (n.out) 0xFFFF7A8E else 0xFFFFFFFF))
                 .addContent(text(n.word(w) ?: if (!u.worn) w("روی مچ نیست", "not worn") else w("ضربان در دقیقه", "beats per minute"), 13f, 0xFF9DB3B8))
-                .addContent(gap(10f)).addContent(text(w.num(u.steps), 26f, 0xFFFFFFFF, true)).addContent(text(w("قدم", "steps"), 13f, 0xFF9DB3B8))
+                .addContent(gap(10f)).addContent(text(w.num(u.steps), 26f, 0xFFFFFFFF, true)).addContent(text((DailyPrefs.summary(this)?.goal ?: 0).let { g -> if (g > 0) w("قدم از ${w.num(g)}", "steps of ${w.num(g)}") else w("قدم", "steps") }, 13f, 0xFF9DB3B8))
         }
         val box = Box.Builder().setWidth(expand()).setHeight(expand()).setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(open).build()).addContent(col.build())
         n.range?.let { r ->
@@ -77,6 +77,20 @@ class DayTile : TileService() {
 
     override fun onTileResourcesRequest(r: RequestBuilders.ResourcesRequest): ListenableFuture<ResourceBuilders.Resources> =
         CallbackToFutureAdapter.getFuture { c -> c.set(ResourceBuilders.Resources.Builder().setVersion("1").build()); "resources" }
+}
+
+/** Steps of today on any watch face; the arc is the way to the goal, or to 10,000 when none is set. */
+class StepsComplication : SuspendingComplicationDataSourceService() {
+    private fun data(type: ComplicationType, n: Int, goal: Int, tap: PendingIntent?): ComplicationData? {
+        val w = DailyPrefs.words(this); val t = PlainComplicationText.Builder(if (n >= 10_000) w.num(n / 1000.0, 1) + "k" else w.num(n)).build(); val d = PlainComplicationText.Builder("${w.num(n)} ${w("قدم", "steps")}").build()
+        return when (type) {
+            ComplicationType.SHORT_TEXT -> ShortTextComplicationData.Builder(t, d).setTitle(PlainComplicationText.Builder(w("قدم", "steps")).build()).setTapAction(tap).build()
+            ComplicationType.RANGED_VALUE -> RangedValueComplicationData.Builder(minOf(n, goal).toFloat(), 0f, goal.toFloat(), d).setText(t).setTapAction(tap).build()
+            else -> null
+        }
+    }
+    override fun getPreviewData(type: ComplicationType) = data(type, 6200, 8000, null)
+    override suspend fun onComplicationRequest(request: ComplicationRequest) = data(request.complicationType, DailyEngine.ui.value.steps, DailyPrefs.summary(this)?.goal?.takeIf { it > 0 } ?: 10_000, PendingIntent.getActivity(this, 9, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
 }
 
 /** Heart rate on any watch face; as a ranged value the arc is the wearer's own range for this hour. */

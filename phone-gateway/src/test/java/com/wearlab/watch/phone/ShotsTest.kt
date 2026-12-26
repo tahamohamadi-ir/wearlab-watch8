@@ -30,10 +30,10 @@ class ShotsTest(private val page: String, private val mode: String) {
             "few" -> { val db = androidx.room.Room.inMemoryDatabaseBuilder(c, Db::class.java).allowMainThreadQueries().build(); Importer(db).import("demo", few(c)); Repo.load(db.dao(), NOW, 0) }
             else -> Repo.load(androidx.room.Room.inMemoryDatabaseBuilder(c, Db::class.java).allowMainThreadQueries().build().dao(), NOW, 0)
         }
-        val s = Settings(lang = lang, theme = theme, demo = data == "full")
+        val s = Settings(lang = lang, theme = theme, demo = data == "full", goal = 8000, medAt = listOf(480, 1290), moodAsk = 2)
         val day = if (page.endsWith("_past")) d.asOf(d.today - 2).today else -1
         rule.setContent { AppTheme(s) {
-            if (page.startsWith("form_")) androidx.compose.material3.Surface(color = LocalInk.current.bg, contentColor = LocalInk.current.ink) { EntryForm(d, Draft(if (page == "form_mood") "mood" else "log", page.removePrefix("form_"), if (page == "form_med") null else d.entries.last { (it.e.type == "mood") == (page == "form_mood") }), 1190, 600, { _, _ -> }, {}, {}) }
+            if (page.startsWith("form_")) androidx.compose.material3.Surface(color = LocalInk.current.bg, contentColor = LocalInk.current.ink) { EntryForm(d, Draft(if (page == "form_mood") "mood" else "log", page.removePrefix("form_"), if (page == "form_med") null else d.entries.last { it.e.type == if (page == "form_mood") "mood" else "log" }), 1190, 600, { _, _ -> }, {}, {}) }
             else Root(s, d, page.removeSuffix("_past"), day)
         } }
         rule.onRoot().captureRoboImage("build/shots/$page-$mode.png")
@@ -47,6 +47,6 @@ class ShotsTest(private val page: String, private val mode: String) {
 
     companion object {
         const val NOW = 1798042800000L
-        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun all() = listOf("today", "heart", "sleep", "activity", "mind", "trends", "research", "settings").flatMap { p -> listOf("fa-light-full", "en-dark-full", "fa-dark-few").map { arrayOf(p, it) } } + listOf("today_past", "sleep_past", "activity_past", "form_med", "form_note", "form_mood").flatMap { p -> listOf("fa-light-full", "en-dark-full").map { arrayOf(p, it) } } + listOf(arrayOf("today", "fa-light-none"), arrayOf("research", "en-light-none"))
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun all() = listOf("today", "heart", "sleep", "activity", "mind", "trends", "research", "settings", "battery").flatMap { p -> listOf("fa-light-full", "en-dark-full", "fa-dark-few").map { arrayOf(p, it) } } + listOf("today_past", "sleep_past", "activity_past", "form_med", "form_note", "form_mood").flatMap { p -> listOf("fa-light-full", "en-dark-full").map { arrayOf(p, it) } } + listOf(arrayOf("today", "fa-light-none"), arrayOf("research", "en-light-none"))
     }
 }

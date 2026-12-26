@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.wearlab.watch.daily.DailyEngine
 import com.wearlab.watch.daily.DailyPrefs
+import com.wearlab.watch.daily.Workouts
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,11 +117,20 @@ fun WearLabApp(state: AppState, a: AppActions, study: com.wearlab.watch.study.St
                 LifecycleResumeEffect(Unit) { DailyEngine.look(true); onPauseOrDispose { DailyEngine.look(false) } }
                 val c = java.util.Calendar.getInstance()
                 Glance(DailyPrefs.words(ctx), u, remember(now / 60_000) { DailyPrefs.summary(ctx) }, c[java.util.Calendar.HOUR_OF_DAY] * 60 + c[java.util.Calendar.MINUTE], now,
-                    "%tF".format(java.util.Locale.US, now), { nav.navigate("menu") }, { a.onMonitoring(true) })
+                    "%tF".format(java.util.Locale.US, now), { nav.navigate(if (Workouts.active) "workout" else "menu") }, { a.onMonitoring(true) }, busy(ctx, now))
             }
+            composable("workout") { val w = DailyPrefs.words(ctx); val u by Workouts.ui.collectAsState()
+                if (u.phase == com.wearlab.watch.daily.Phase.IDLE) InWords(w) { Screen(w("ورزش", "Workout")) {
+                    for (k in com.wearlab.common.daily.Recorded.KINDS) item { NavChip(sportWord(w, k), when { !com.wearlab.common.daily.Recorded.outdoor(k) -> w("ضربان و زمان", "heart rate and time"); Workouts.located(ctx, k) -> w("با مسیر GPS", "with GPS route"); else -> w("بدون GPS؛ مجوز مکان داده نشده", "no GPS; location not allowed") }) { Workouts.start(ctx, k) } } } }
+                else WorkoutHost(w) { if (!nav.popBackStack()) nav.navigate("glance") }
+            }
+            composable("focus") { FocusHost(DailyPrefs.words(ctx)) }
+            composable("breathe") { BreatheHost(DailyPrefs.words(ctx)) }
+            composable("battery") { val u by DailyEngine.ui.collectAsState(); var plan by remember { mutableStateOf(DailyPrefs.plan(ctx)) }
+                BatteryFace(DailyPrefs.words(ctx), u, com.wearlab.watch.core.diagnostics.DeviceInfo.batteryPercent(ctx) ?: 0, plan) { DailyEngine.setMode(ctx, it); plan = plan.copy(mode = it) } }
             composable("menu") {
                 val w = DailyPrefs.words(ctx)
-                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides if (w.fa) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr) { Menu(w, DailyPrefs.enabled(ctx), s, a, nav::navigate) }
+                InWords(w) { Menu(w, DailyPrefs.enabled(ctx), s, a, nav::navigate) }
             }
             composable("mood") {
                 MoodCheck(DailyPrefs.words(ctx), { v -> DailyEngine.event(ctx, "mood", org.json.JSONObject().put("focus", v[0]).put("stress", v[1]).put("mood", v[2])) }) { if (!nav.popBackStack()) nav.navigate("glance") }
@@ -146,6 +156,14 @@ fun WearLabApp(state: AppState, a: AppActions, study: com.wearlab.watch.study.St
         }
     }
 }
+
+@Composable
+private fun InWords(w: com.wearlab.common.Words, c: @Composable () -> Unit) = CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides if (w.fa) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr, content = c)
+
+/** What is running now, for the glance. */
+private fun busy(c: android.content.Context, now: Long): String? { val w = DailyPrefs.words(c)
+    Workouts.ui.value.let { if (it.running) return sportWord(w, it.kind) + "  " + hms(w, it.activeSec(now)) }
+    return com.wearlab.watch.daily.Focus.now(c)?.takeIf { it.endMs > now }?.let { w("تمرکز، ${w.num(((it.endMs - now) / 60_000).toInt() + 1)} دقیقه مانده", "focus, ${(it.endMs - now) / 60_000 + 1} min left") } }
 
 /** Shared frame: round-screen time at the top, scroll position on the side, soft edge vignette. */
 @Composable
@@ -180,8 +198,11 @@ private fun Small(text: String, color: Color = Color.Unspecified, bold: Boolean 
 
 @Composable
 private fun Menu(w: com.wearlab.common.Words, on: Boolean, s: AppState, a: AppActions, go: (String) -> Unit) = Screen {
+    item { NavChip(w("ورزش", "Workout"), w("پیاده‌روی، دویدن، دوچرخه", "walk, run, cycling")) { go("workout") } }
     item { NavChip(w("ثبت حال", "Mood check"), w("حدود ده ثانیه", "about ten seconds")) { go("mood") } }
     item { NavChip(w("ثبت سریع", "Quick log"), w("دارو، قهوه، نشانه", "medication, coffee, mark")) { go("log") } }
+    item { NavChip(w("زمان تمرکز", "Focus time"), w("۱۰ تا ۶۰ دقیقه", "10 to 60 minutes")) { go("focus") } }
+    item { NavChip(w("تنفس آرام", "Slow breathing"), w("دو دقیقه", "two minutes")) { go("breathe") } }
     item { NavChip(w("شب گذشته", "Last night"), w("خواب و بدن شما", "sleep and your body")) { go("night") } }
     item {
         var checked by remember { mutableStateOf(on) }
@@ -193,7 +214,7 @@ private fun Menu(w: com.wearlab.common.Words, on: Boolean, s: AppState, a: AppAc
     }
     item { NavChip(w("ارسال به گوشی", "Send to phone"), s.syncStatus ?: w("خودکار هم انجام می‌شود", "also happens by itself")) { a.onSyncPhone() } }
     item { NavChip(w("پژوهش", "Research"), w("ضبط، مطالعه، سنسورها", "recording, study, sensors")) { go("home") } }
-    item { Small(w("باتری ${w.num(s.battery ?: 0)}٪", "Battery ${s.battery ?: "?"}%"), Grey) }
+    item { NavChip(w("باتری ${w.num(s.battery ?: 0)}٪", "Battery ${s.battery ?: "?"}%"), w("حالت: ", "mode: ") + modeWord(w, DailyPrefs.plan(androidx.compose.ui.platform.LocalContext.current).mode)) { go("battery") } }
 }
 
 // ---------------------------------------------------------------- home

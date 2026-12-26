@@ -43,13 +43,13 @@ import kotlin.math.sin
 val Track = Color(0xFF23383F); val SleepC = Color(0xFF7A88E0); val ActC = Color(0xFF00A3A3); val MoodC = Color(0xFFB8901F); val OutC = Color(0xFFFF7A8E); val Mute = Color(0xFF9DB3B8)
 
 /** The day wrapped around the bezel: midnight at the top, clockwise. */
-private fun DrawScope.ring(fromMin: Float, toMin: Float, c: Color, w: Float = 9.dp.toPx()) {
+internal fun DrawScope.ring(fromMin: Float, toMin: Float, c: Color, w: Float = 9.dp.toPx()) {
     val pad = 5.dp.toPx() + 4.5f.dp.toPx()
     drawArc(c, fromMin / 1440f * 360f - 90f, maxOf(1.2f, (toMin - fromMin) / 1440f * 360f), false, Offset(pad, pad), Size(size.width - 2 * pad, size.height - 2 * pad), style = Stroke(w))
 }
 
 @Composable
-private fun Face(w: Words, modifier: Modifier = Modifier, draw: DrawScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) = Box(modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+internal fun Face(w: Words, modifier: Modifier = Modifier, draw: DrawScope.() -> Unit, content: @Composable ColumnScope.() -> Unit) = Box(modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
     Canvas(Modifier.fillMaxSize()) { draw() }
     CompositionLocalProvider(LocalLayoutDirection provides if (w.fa) LayoutDirection.Rtl else LayoutDirection.Ltr) {
         Column(Modifier.padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally, content = content)
@@ -57,29 +57,33 @@ private fun Face(w: Words, modifier: Modifier = Modifier, draw: DrawScope.() -> 
 }
 
 @Composable
-private fun T(s: String, size: Int, color: Color = Mute, weight: FontWeight = FontWeight.Normal, lines: Int = 1) =
+internal fun T(s: String, size: Int, color: Color = Mute, weight: FontWeight = FontWeight.Normal, lines: Int = 1) =
     Text(s, fontSize = size.sp, lineHeight = (size * 1.25f).sp, color = color, fontWeight = weight, textAlign = TextAlign.Center, maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 
 @Composable
-private fun Pill(label: String, color: Color = Track, ink: Color = Color.White, modifier: Modifier = Modifier, small: Boolean = false, onClick: () -> Unit) =
-    Box(modifier.heightIn(min = 40.dp).widthIn(min = 64.dp).clip(RoundedCornerShape(20.dp)).background(color).clickable(onClick = onClick).padding(horizontal = 8.dp), Alignment.Center) { T(label, if (small) 12 else 14, ink, FontWeight.Medium, if (small) 2 else 1) }
+internal fun Pill(label: String, color: Color = Track, ink: Color = Color.White, modifier: Modifier = Modifier, small: Boolean = false, short: Boolean = false, tight: Boolean = false, onClick: () -> Unit) =
+    Box(modifier.heightIn(min = if (short) 32.dp else 40.dp).widthIn(min = if (tight) 48.dp else 64.dp).clip(RoundedCornerShape(20.dp)).background(color).clickable(onClick = onClick).padding(horizontal = if (tight) 2.dp else 8.dp), Alignment.Center) { T(label, if (tight) 11 else if (small || short) 12 else 14, ink, FontWeight.Medium, if (small) 2 else 1) }
 
-fun DrawScope.dayRing(today: Map<Int, MinuteRow>, s: PhoneSummary?, now: Int, showNight: Boolean) {
+fun DrawScope.dayRing(today: Map<Int, MinuteRow>, s: PhoneSummary?, now: Int, showNight: Boolean, workouts: List<IntArray> = emptyList()) {
     ring(0f, now.toFloat(), Track)
     if (showNight && s?.sleepStart != null && s.sleepEnd != null) ring(maxOf(0, s.sleepStart).toFloat(), s.sleepEnd.toFloat(), SleepC)
     val steps = IntArray(Daily.DAY) { today[it]?.steps ?: 0 }
+    for (x in workouts) ring(x[0].toFloat(), x[1].toFloat(), ActC)
     for (b in Daily.bouts(steps, 0, Daily.DAY)) ring(b.start.toFloat(), b.end.toFloat(), ActC)
     s?.wakingBand?.let { band ->
         val hr = DoubleArray(Daily.DAY) { today[it]?.hr ?: Double.NaN }
-        for (r in Daily.unexplainedRises(hr, steps, band, BooleanArray(Daily.DAY), 0, Daily.DAY)) ring(r.start.toFloat(), (r.start + r.minutes).toFloat(), OutC)
+        for (r in Daily.unexplainedRises(hr, steps, band, afterWorkouts(workouts), 0, Daily.DAY)) ring(r.start.toFloat(), (r.start + r.minutes).toFloat(), OutC)
     }
     val a = (now / 1440f * 2 * PI - PI / 2).toFloat(); val rad = size.minDimension / 2 - 9.5f.dp.toPx()
     drawCircle(Color.White, 5.5f.dp.toPx(), Offset(center.x + rad * cos(a), center.y + rad * sin(a)))
 }
 
+/** Minutes in which a raised heart rate has a known reason: a workout and the half hour after it. */
+fun afterWorkouts(x: List<IntArray>) = BooleanArray(Daily.DAY) { m -> x.any { m >= it[0] && m < it[1] + 30 } }
+
 /** Heart rate now and the day so far; the whole face opens the menu. */
 @Composable
-fun Glance(w: Words, u: DailyUi, s: PhoneSummary?, nowMin: Int, nowMs: Long, today: String, onMenu: () -> Unit, onTurnOn: () -> Unit) {
+fun Glance(w: Words, u: DailyUi, s: PhoneSummary?, nowMin: Int, nowMs: Long, today: String, onMenu: () -> Unit, onTurnOn: () -> Unit, /** A workout or focus period that is running. */ busy: String? = null) {
     if (!u.on) return Face(w, draw = { ring(0f, 1440f, Track) }) {
         T("WearLab", 20, Color.White, FontWeight.Bold)
         Spacer(Modifier.height(4.dp))
@@ -90,12 +94,14 @@ fun Glance(w: Words, u: DailyUi, s: PhoneSummary?, nowMin: Int, nowMs: Long, tod
         Pill(w("منو", "Menu"), onClick = onMenu)
     }
     val n = HeartNow(u, s?.band, nowMs)
-    Face(w, Modifier.clickable(onClickLabel = w("منو", "Menu"), onClick = onMenu), draw = { dayRing(u.today, s, nowMin, s?.nightDate == today) }) {
-        T(w.clock(nowMin), 15)
+    Face(w, Modifier.clickable(onClickLabel = w("منو", "Menu"), onClick = onMenu), draw = { dayRing(u.today, s, nowMin, s?.nightDate == today, u.workouts) }) {
+        T(w.clock(nowMin) + (u.battery?.let { "  ·  " + w.num(it) + w("٪", "%") } ?: ""), 14, if (u.battery != null && u.battery < 20 && !u.charging) OutC else Mute)
         T(n.hr?.let { w.num(it) } ?: "–", 52, if (n.out) OutC else Color.White, FontWeight.Light)
         T(when { !u.worn -> w("روی مچ نیست", "not worn"); n.hr == null -> w("در حال اندازه‌گیری", "measuring"); else -> n.word(w) ?: w("ضربان در دقیقه", "beats per minute") }, 13)
         Spacer(Modifier.height(6.dp))
         T("${w.num(u.steps)} ${w("قدم", "steps")}", 17, Color.White, FontWeight.Bold)
+        val goal = s?.goal ?: 0
+        if (busy != null) T(busy, 13, MoodC) else if (goal > 0) T(if (u.steps >= goal) w("به هدف امروز رسیدید", "today’s goal reached") else w("از ${w.num(goal)}", "of ${w.num(goal)}"), 12)
     }
 }
 

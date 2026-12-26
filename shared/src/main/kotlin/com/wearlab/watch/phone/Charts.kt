@@ -31,11 +31,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wearlab.common.Words
 import com.wearlab.common.daily.Daily
+import com.wearlab.common.daily.Fix
 import kotlin.math.abs
 import kotlin.math.floor
 
 /** Drawing in reading direction: x is measured from the reading start, so every chart mirrors itself in Persian. */
-private class Pen(val d: DrawScope, private val tm: TextMeasurer, val k: Ink) {
+internal class Pen(val d: DrawScope, private val tm: TextMeasurer, val k: Ink) {
     val rtl = d.layoutDirection == LayoutDirection.Rtl; val w = d.size.width
     fun px(v: Dp) = with(d) { v.toPx() }
     fun x(v: Float) = if (rtl) w - v else v
@@ -73,7 +74,7 @@ private fun range(d: Data, day: IntRange): Pair<Double, Double> {
 fun DayRibbon(d: Data, at: Int, onAt: (Int) -> Unit) {
     val k = LocalInk.current; val w = LocalWords.current; val tm = rememberTextMeasurer(); val t = d.today; val now = d.r.nowMin
     val hr = remember(d) { d.hr5(t) }; val (lo, hi) = remember(d) { range(d, t..t) }; val un = remember(d) { d.unworn(t) }
-    val marks = d.ofDay.filter { it.e.type != "tag" }
+    val marks = d.ofDay.filter { it.e.type == "mood" || it.e.type == "log" || it.e.type == "breath" }
     Canvas(Modifier.fillMaxWidth().height(760.dp).semantics {
         contentDescription = w("نوار روز", "Day ribbon"); stateDescription = w.clock(at)
         progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..maxOf(1, now).toFloat()); setProgress { onAt(it.toInt().coerceIn(0, now)); true }
@@ -91,7 +92,8 @@ fun DayRibbon(d: Data, at: Int, onAt: (Int) -> Unit) {
         val taken = ArrayList<Float>(); fun label(s: String, yy: Float) { val q = listOf(0f, 14f, -14f, 28f, -28f).map { yy + it.dp.toPx() }.firstOrNull { c -> taken.none { abs(it - c) < 13.dp.toPx() } } ?: return; taken += q; p.text(s, 68.dp.toPx(), q, c = k.ink, bold = true) }
         fun block(s: Int, e: Int, c: Color, label: String) { val yy = y(maxOf(0, s).toDouble()); val h = maxOf(8.dp.toPx(), (e - maxOf(0, s)) * ph); p.rect(c, 50.dp.toPx(), yy, 12.dp.toPx(), h, 4.dp.toPx()); label(label, yy + h / 2) }
         d.r.sleep[t]?.let { block(it.start, it.end, k.sleep, w("خواب", "Sleep")) }
-        for (o in d.r.workouts.filter { it.day == t }) block(o.start, o.start + o.minutes, k.act, if (o.run) w("دویدن", "Run") else w("راه", "Walk"))
+        for (o in d.r.workouts.filter { it.day == t }) block(o.start, o.start + o.minutes, k.act, sportName(w, o.kind))
+        for (e in d.ofDay) if (e.e.type == "focus") block(e.minute, e.minute + e.j.optInt("minutes"), k.mood, w("تمرکز", "Focus"))
         for (u in un) { p.rect(k.soft, x0, y(u[0].toDouble()), size.width - x0, (u[1] - u[0]) * ph); if (u[1] - u[0] >= 30) p.text(if (u[2] == 1) w("بدون داده", "no data") else w("روی مچ نبود", "not worn"), size.width - 8.dp.toPx(), y((u[0] + u[1]) / 2.0), 1f, size = 13) }
         val pts = ArrayList<Offset?>(); val out = ArrayList<Offset?>(); var last = -99
         for (i in 0 until 288) { if (hr[i].isNaN()) continue; val m = i * 5 + 2.5; val o = Offset(hx(hr[i]), y(m)); val q = bandAt(d.r.band, m / 60)
@@ -205,3 +207,20 @@ fun WorkoutLine(hr: List<Double>) { val k = LocalInk.current; val tm = rememberT
     Canvas(Modifier.fillMaxWidth().height(90.dp)) { val p = Pen(this, tm, k); val mn = v.min(); val mx = v.max(); var last = -99; val pts = ArrayList<Offset?>()
         hr.forEachIndexed { i, q -> if (!q.isNaN()) { if (i - last > 5) pts += null; pts += Offset(i.toFloat() / (hr.size - 1) * size.width, 6.dp.toPx() + ((mx - q) / (mx - mn).coerceAtLeast(1.0)).toFloat() * (size.height - 12.dp.toPx())); last = i } }
         p.path(pts, k.out, 2.5f.dp.toPx()) } }
+
+/** The route as a line only: no map is loaded, so no place leaves the phone. North is up, also in Persian. */
+@Composable
+fun RouteLine(r: List<Fix>) { val k = LocalInk.current; val w = LocalWords.current; val tm = rememberTextMeasurer(); if (r.size < 2) return
+    Canvas(Modifier.fillMaxWidth().height(200.dp).semantics { contentDescription = w("خط مسیر، شمال بالا", "Route, north up") }) {
+        val f = kotlin.math.cos(Math.toRadians(r[0].lat)); val m = 111_195.0 // metres per degree
+        val xs = r.map { (it.lon - r[0].lon) * f * m }; val ys = r.map { (r[0].lat - it.lat) * m }; val pad = 14.dp.toPx(); val foot = 20.dp.toPx()
+        val s = minOf((size.width - 2 * pad) / (xs.max() - xs.min()).coerceAtLeast(20.0), (size.height - 2 * pad - foot) / (ys.max() - ys.min()).coerceAtLeast(20.0)).toFloat()
+        val ox = (size.width - (xs.max() - xs.min()).toFloat() * s) / 2; val oy = pad + (size.height - 2 * pad - foot - (ys.max() - ys.min()).toFloat() * s) / 2
+        val p = xs.indices.map { Offset(ox + (xs[it] - xs.min()).toFloat() * s, oy + (ys[it] - ys.min()).toFloat() * s) }
+        drawPath(Path().apply { moveTo(p[0].x, p[0].y); p.drop(1).forEach { lineTo(it.x, it.y) } }, k.act, style = Stroke(3.5f.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawCircle(k.soft, 7.dp.toPx(), p[0]); drawCircle(k.act, 5.dp.toPx(), p[0]); drawCircle(k.soft, 7.dp.toPx(), p.last()); drawCircle(k.ink, 5.dp.toPx(), p.last())
+        val bar = listOf(20, 50, 100, 200, 500, 1000, 2000, 5000, 10_000, 20_000).lastOrNull { it * s < size.width / 3 } ?: 20
+        drawLine(k.mute, Offset(pad, size.height - 6.dp.toPx()), Offset(pad + bar * s, size.height - 6.dp.toPx()), 2.dp.toPx())
+        val t = tm.measure(if (bar < 1000) w("${w.num(bar)} متر", "$bar m") else w("${w.num(bar / 1000)} کیلومتر", "${bar / 1000} km"), TextStyle(fontFamily = Vazir, fontSize = 12.sp, color = k.mute)); drawText(t, topLeft = Offset(pad + bar * s + 8.dp.toPx(), size.height - 6.dp.toPx() - t.size.height / 2f))
+    }
+}

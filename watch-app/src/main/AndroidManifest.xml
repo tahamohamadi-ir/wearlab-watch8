@@ -34,7 +34,7 @@
 
         <uses-library android:name="com.google.android.wearable" android:required="false" />
 
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -53,6 +53,7 @@
         </service>
 
         <service android:name=".daily.DailyService" android:exported="false" android:foregroundServiceType="health" />
+        <service android:name=".daily.WorkoutService" android:exported="false" android:foregroundServiceType="health|location" />
         <service android:name=".daily.PassiveService" android:exported="true"
             android:permission="com.google.android.wearable.healthservices.permission.PASSIVE_DATA_BINDING" />
         <receiver android:name=".daily.DailyReceiver" android:exported="false">
@@ -74,6 +75,12 @@
             <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
         </service>
 
+        <service android:name=".tile.StepsComplication" android:exported="true" android:label="@string/steps_label"
+            android:icon="@drawable/ic_wearlab" android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter><action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" /></intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT,RANGED_VALUE" />
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
+        </service>
         <service
             android:name=".InspectorService"
             android:exported="false"

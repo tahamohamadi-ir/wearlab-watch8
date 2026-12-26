@@ -96,4 +96,43 @@ class DailyDataTest {
         val c = MinuteAggregator(); c.steps = a.steps; c.stepTotal(t + 60_000, 12) // rebooted: the counter began at 0
         assertEquals(12, c.drain(Long.MAX_VALUE).sumOf { it.steps })
     }
+
+    @Test fun batteryIsForecastFromWhatWasMeasured() {
+        val l = IntArray(1440) { -1 }; for (m in 0..60) l[m] = 40 + m; for (m in 60..360 step 10) l[m] = 100 - (m - 60) / 30 // charged until 1:00, then 2 % an hour
+        assertEquals(2.0, Power.rate(l, 360)!!, 0.05); assertNull(Power.rate(l, 100)); assertNull(Power.rate(IntArray(1440) { -1 }, 700))
+        assertEquals(2.0, Power.drain(l, 0, 1439) { true }!!, 0.2); assertNull(Power.drain(l, 0, 1439) { it < 100 })
+        val p = DailyPlan(); val noon = 12 * 60 // 21 h until the night ends
+        assertFalse(Power.saves(90, 3.0, noon, p, false)); assertTrue(Power.saves(60, 3.0, noon, p, false)); assertFalse(Power.saves(60, null, noon, p, false)); assertFalse(Power.saves(5, 3.0, 23 * 60, p, true))
+        assertTrue(Power.saves(80, 3.0, noon, p, true)); assertFalse(Power.saves(80, 3.0, noon, p, false)) // no flipping
+    }
+
+    @Test fun savingMeasuresTheDayLessAndNeverTheNight() {
+        fun w(p: DailyPlan, min: Int, saving: Boolean = false, due: Boolean = true, workout: Boolean = false) = p.decide(min, 60, false, true, false, false, true.and(false), workout, saving, due)
+        val b = DailyPlan(); val s = DailyPlan(mode = DailyPlan.Mode.SAVER)
+        assertEquals(DailyPlan.Heart.WINDOW, w(b, 720).heart); assertTrue(w(b, 720).eda); assertFalse(w(b, 720, true).eda); assertFalse(w(s, 720).eda)
+        assertEquals(DailyPlan.Heart.OFF, w(b, 720, due = false).heart); assertEquals("day", w(b, 720, due = false).why)
+        assertEquals(DailyPlan.Heart.OFF, w(b, 720, workout = true).heart)
+        for (p in listOf(b, s)) assertEquals(DailyPlan.Heart.CONTINUOUS, w(p, 100, p == b, false).heart)
+        assertEquals(listOf(30, 30, 10), listOf(b.everyMin(true), s.everyMin(false), b.everyMin(false))); assertEquals(DailyPlan.Mode.BALANCED, DailyPlan.Mode.of("nonsense"))
+    }
+
+    @Test fun remindersComeOnceAndNotLate() {
+        val r = Reminders(med = listOf(480), mood = Reminders.moodTimes(2))
+        assertEquals(listOf("med" to 480), r.due(485, emptySet())); assertTrue(r.due(485, setOf("med480")).isEmpty()); assertTrue(r.due(520, emptySet()).isEmpty()); assertTrue(r.due(479, emptySet()).isEmpty())
+        assertEquals(235, r.next(485)); assertNull(r.next(1200))
+        assertTrue(Reminders.sitting(700, { 1 }, -999)); assertFalse(Reminders.sitting(700, { 5 }, -999)); assertFalse(Reminders.sitting(700, { 1 }, 660)); assertFalse(Reminders.sitting(1300, { 1 }, -999))
+        assertFalse(Reminders.sitting(700, { if (it < 660) null else 0 }, -999)) // not worn for part of the hour
+    }
+
+    @Test fun aRecordedWorkoutSurvivesTheFileAndIsNotCountedTwice() {
+        val route = listOf(Fix(0, 35.70001, 51.40002), Fix(6, 35.70051, 51.40002), Fix(13, 35.70101, 51.39951)); val t0 = 1440L * 60_000 * 20000
+        val e = Recorded(t0 + 600 * 60_000, t0 + 630 * 60_000, "run", 1790, 5012.4, 310.0, 141.0, 166.0, route).event()
+        val x = DailyFormat.parse((DailyFormat.header("d", "a", 0) + DailyFormat.line(e)).lineSequence()); assertEquals(0, x.badLines)
+        val r = Recorded.of(x.events.single())!!; assertEquals("run", r.kind); assertEquals(5012.0, r.meters!!, 0.0); assertEquals(357.1, r.pace!!, 0.1)
+        assertEquals(3, r.route.size); assertEquals(35.70101, r.route[2].lat, 1e-9); assertEquals(51.39951, r.route[2].lon, 1e-9); assertEquals(55.6, Recorded.metres(r.route[0], r.route[1]), 0.5)
+        assertNull(Recorded.of(DayEvent(1, "workout", "{}")))
+        val t = DayTable(1); for (m in 602 until 629) t.steps[m] = 160; for (m in 700 until 715) t.steps[m] = 100
+        val w = DailyReport(t, 1440, recorded = listOf(600 to r)).workouts; assertEquals(listOf(600, 700), w.map { it.start }); assertEquals(listOf(true, false), w.map { it.rec != null })
+        assertEquals(listOf(602, 700), DailyReport(t, 1440).workouts.map { it.start })
+    }
 }

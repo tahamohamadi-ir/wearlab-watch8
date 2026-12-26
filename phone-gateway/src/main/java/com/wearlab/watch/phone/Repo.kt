@@ -26,14 +26,20 @@ object Repo {
 
     fun init(c: Context) {
         val p = prefs(c)
-        _settings.value = Settings(p.getString("lang", "auto")!!, p.getString("theme", "auto")!!, p.getBoolean("night", true), p.getBoolean("day", true), p.getBoolean("prompts", true), p.getInt("hrMax", 0), p.getBoolean("demo", false))
+        _settings.value = Settings(p.getString("lang", "auto")!!, p.getString("theme", "auto")!!, p.getBoolean("night", true), p.getBoolean("day", true), p.getBoolean("prompts", true), p.getInt("hrMax", 0), p.getBoolean("demo", false),
+            p.getString("mode", DailyPlan.Mode.BALANCED.key)!!, p.getLong("modeAt", 0), p.getInt("goal", 0), p.getString("medAt", "")!!.split(',').mapNotNull { it.toIntOrNull() }, p.getInt("moodAsk", 0), p.getBoolean("move", false))
     }
 
-    fun set(c: Context, s: Settings) {
-        prefs(c).edit().putString("lang", s.lang).putString("theme", s.theme).putBoolean("night", s.night).putBoolean("day", s.day).putBoolean("prompts", s.prompts).putInt("hrMax", s.hrMax).putBoolean("demo", s.demo).apply()
-        val old = _settings.value; _settings.value = s
+    fun set(c: Context, new: Settings) {
+        val old = _settings.value; val s = if (new.mode != old.mode) new.copy(modeAt = System.currentTimeMillis()) else new
+        save(c, s); _settings.value = s
         if (old.demo != s.demo) _data.value = null
         refresh(c)
+    }
+
+    private fun save(c: Context, s: Settings) {
+        prefs(c).edit().putString("lang", s.lang).putString("theme", s.theme).putBoolean("night", s.night).putBoolean("day", s.day).putBoolean("prompts", s.prompts).putInt("hrMax", s.hrMax).putBoolean("demo", s.demo)
+            .putString("mode", s.mode).putLong("modeAt", s.modeAt).putInt("goal", s.goal).putString("medAt", s.medAt.joinToString(",")).putInt("moodAsk", s.moodAsk).putBoolean("move", s.move).apply()
     }
 
     /** Recomputes after an import, a new day, or a changed setting; a burst of calls ends in one computation. */
@@ -46,10 +52,14 @@ object Repo {
                 if (!_settings.value.demo) Importer(Db.get(app)).importAll(Store.root(app))
                 val d = if (_settings.value.demo) demo(app, _settings.value.hrMax) else load(Db.get(app).dao(), System.currentTimeMillis(), _settings.value.hrMax)
                 ensureActive(); _data.value = d
+                if (!d.demo) adopt(_settings.value, d)?.let { save(app, it); _settings.value = it }
                 if (!d.demo) pushSummary(app, d)
             } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.e("WearLab", "refresh", e) }
         }
     }
+
+    /** The settings with the measuring mode chosen on the watch, if that was later; null = nothing to change. */
+    fun adopt(s: Settings, d: Data): Settings? = d.watchMode?.takeIf { it.first > s.modeAt }?.let { s.copy(mode = DailyPlan.Mode.of(it.second).key, modeAt = it.first) }
 
     /** Called by the gateway service for each verified file, possibly without any screen open. */
     fun received(c: Context, session: String, f: File) {

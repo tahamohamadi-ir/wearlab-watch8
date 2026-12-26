@@ -68,12 +68,14 @@ fun Root(s: Settings, full: Data?, start: String = "today", startDay: Int = -1) 
     val pull by Repo.pull.collectAsState(); var draft by remember { mutableStateOf<Draft?>(null) }
     var at by remember(d?.dayStart?.last(), d?.r?.nowMin, d?.demo) { mutableIntStateOf(if (d?.past == true) 720 else maxOf(0, (d?.r?.nowMin ?: 1) - 1)) }
     var ask by remember { mutableStateOf<Pair<Boolean, Uri>?>(null) }; var note by remember { mutableStateOf<String?>(null) }
-    BackHandler(page != "today" || dayMs != 0L) { if (page != "today") page = "today" else dayMs = 0L }
+    BackHandler(page != "today" || dayMs != 0L) { if (page == "battery") page = "settings" else if (page != "today") page = "today" else dayMs = 0L }
     val create = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { it?.let { u -> ask = true to u } }
+    val csv = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { u -> if (u != null && full != null) scope.launch { note = withContext(Dispatchers.IO) { runCatching { c.contentResolver.openOutputStream(u, "wt")!!.use { it.write(Export.days(full).toByteArray()) } }.fold({ w("جدول ذخیره شد.", "Table saved.") }, { w("ذخیره نشد: ${it.message}", "Could not save: ${it.message}") }) } } }
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let { u -> ask = false to u } }
     val act = Act({ page = it }, { x, r, t -> if (!s.demo) Repo.change(c, x.tagsOf(r).map { it.e }, DayEvent(momentOf(x, r.start, System.currentTimeMillis()), "tag", JSONObject().put("start", r.start).put("minutes", r.minutes).put("tag", t).toString())) },
         { f, st, m -> if (!s.demo) Repo.change(c, emptyList(), DayEvent(System.currentTimeMillis(), "mood", JSONObject().put("focus", f).put("stress", st).put("mood", m).toString())) }, { toDay(it); page = "today" }, { Repo.askWatch(c) }, { Repo.set(c, it) },
-        { create.launch("wearlab-${"%tF".format(java.util.Locale.US, System.currentTimeMillis())}.wlbackup") }, { open.launch(arrayOf("*/*")) }, { scope.launch { Repo.deleteAll(c); note = w("داده‌ی روزانه پاک شد.", "Everyday data deleted.") } })
+        { create.launch("wearlab-${"%tF".format(java.util.Locale.US, System.currentTimeMillis())}.wlbackup") }, { open.launch(arrayOf("*/*")) }, { scope.launch { Repo.deleteAll(c); note = w("داده‌ی روزانه پاک شد.", "Everyday data deleted.") } },
+        { if (full == null || full.lastImport == null && !full.demo) note = w("هنوز داده‌ای برای خروجی نیست.", "There is no data to export yet.") else csv.launch("wearlab-${if (full.demo) "SAMPLE-" else ""}days.csv") })
 
     Column(Modifier.fillMaxSize().background(k.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -90,10 +92,11 @@ fun Root(s: Settings, full: Data?, start: String = "today", startDay: Int = -1) 
             if (page in DAY_PAGES && full != null && d != null && !empty) DayNav(d, full.today, onDay = toDay)
             when {
                 page == "settings" -> SettingsScreen(s, act)
+                page == "battery" -> BatteryScreen(d.takeIf { !empty }, s, act)
                 page == "research" -> { val rows by produceState<List<SessionRow>?>(null, d?.lastImport) { value = withContext(Dispatchers.IO) { sessions(Store.root(c)) } }; Research(d.takeIf { !empty }, rows) }
                 d == null -> Muted(w("در حال آماده کردن", "Preparing"))
                 empty -> Empty(act, s)
-                page == "heart" -> Heart(d); page == "sleep" -> SleepScreen(d); page == "activity" -> Activity(d); page == "mind" -> Mind(d, act); page == "trends" -> Trends(d, act)
+                page == "heart" -> Heart(d); page == "sleep" -> SleepScreen(d); page == "activity" -> Activity(d, s.goal); page == "mind" -> Mind(d, act); page == "trends" -> Trends(d, act)
                 else -> Today(d, act, pull, at, { at = it }) { draft = it }
             }
         }

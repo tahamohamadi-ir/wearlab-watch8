@@ -42,6 +42,14 @@ data class DailyUi(
     /** Minutes of today by minute of day. */
     val today: Map<Int, MinuteRow> = emptyMap(),
     val rise: Daily.Rise? = null,
+    val battery: Int? = null,
+    /** Percent per hour while not charging; null until an hour was seen. */
+    val rate: Double? = null,
+    val charging: Boolean = false,
+    /** The day is measured less so that the night is not lost. */
+    val saving: Boolean = false,
+    /** Workouts of today that the wearer started: first and last minute of the day. */
+    val workouts: List<IntArray> = emptyList(),
 )
 
 /**
@@ -51,7 +59,6 @@ data class DailyUi(
  */
 object DailyEngine {
     private const val TAG = "WearLabDaily"
-    private const val EVERY_MS = 10 * 60_000L
     private const val BATCH_US = 5 * 60_000_000
     const val ACTION_TICK = "com.wearlab.watch.DAILY_TICK"
 
@@ -69,6 +76,7 @@ object DailyEngine {
     private val jobs = HashMap<SensorType, Job>()
     private var heartSince = 0L
     private var lastWhy = ""
+    private var day = 0L; private var windowAt = -1L; private var sitAt = -999
     /** What the heart sensor said since the last report: readings by status (1 = usable, -10 = arm moving ...) and usable beats. */
     private val said = java.util.TreeMap<Int, Int>(); private var beatsOk = 0
     private var worn = true
@@ -111,6 +119,9 @@ object DailyEngine {
     /** The glance is on screen: measure continuously so the number is live. */
     fun look(on: Boolean) { looking = if (on) looking + 1 else maxOf(0, looking - 1); if (::app.isInitialized) poke() }
 
+    /** The phone sent a new plan or new reminders. */
+    fun replan() { if (::app.isInitialized) poke() }
+
     fun poke() { scope.launch { if (running) tick() } }
 
     /** Gives the Samsung trackers to a recording session; monitoring picks them up again at the next tick after it ends. */
@@ -124,6 +135,12 @@ object DailyEngine {
         return e
     }
 
+    /** Stores something that happened at its own time, together with the minutes measured until now, also when all-day monitoring is off. */
+    fun keep(c: Context, e: DayEvent) { app = c.applicationContext; scope.launch { store().append(DailyFormat.line(e)); addWorkouts(listOf(e)); write(System.currentTimeMillis() / 60_000 + 1) } }
+
+    /** Chosen on the watch; the phone learns it from the event. */
+    fun setMode(c: Context, m: DailyPlan.Mode) { val t = System.currentTimeMillis(); DailyPrefs.setMode(c, m, t); keep(c, DayEvent(t, "setting", JSONObject().put("mode", m.key).toString())); windowAt = -1; poke() }
+
     fun undo(c: Context, e: DayEvent) { app = c.applicationContext; scope.launch { store().append(DailyFormat.line(e.gone(System.currentTimeMillis()))) } }
 
     /** Values that Health Services delivers on its own schedule; they also cover the time when our optical sensor rests. */
@@ -131,6 +148,7 @@ object DailyEngine {
         app = c.applicationContext
         scope.launch {
             if (jobs[SensorType.HR_IBI]?.isActive != true) hr.forEach { agg.hr(it.first, it.second) }
+            hr.lastOrNull()?.let { if (it.first > _ui.value.hrAtMs) _ui.value = _ui.value.copy(hr = it.second.toInt(), hrAtMs = it.first) }
             store().append(totals.joinToString("") { DailyFormat.line(it) } + (state?.let { DailyFormat.line(DayEvent(System.currentTimeMillis(), "hs_state", JSONObject().put("state", it).toString())) } ?: ""))
         }
     }
@@ -179,15 +197,20 @@ object DailyEngine {
         ticking = scope.launch {
             try {
                 collectBatches()
-                val plan = DailyPrefs.summary(app)?.plan ?: DailyPlan()
+                val plan = DailyPrefs.plan(app)
                 val cal = Calendar.getInstance(); val minute = cal[Calendar.HOUR_OF_DAY] * 60 + cal[Calendar.MINUTE]
                 val nowMin = System.currentTimeMillis() / 60_000
                 write(nowMin)
                 val moving = (1..10).sumOf { _ui.value.today[minute - it]?.steps ?: 0 } > 400
                 val bm = app.getSystemService(BatteryManager::class.java)
-                val w = plan.decide(minute, DeviceInfo.batteryPercent(app), bm.isCharging, worn, InspectorRuntime.busy, looking > 0, moving)
+                val level = DeviceInfo.batteryPercent(app); val rate = if (bm.isCharging) null else Power.rate(IntArray(minute + 1) { _ui.value.today[it]?.battery ?: -1 }, minute)
+                val saving = !bm.isCharging && Power.saves(level, rate, minute, plan, _ui.value.saving)
+                _ui.value = _ui.value.copy(battery = level, rate = rate, charging = bm.isCharging, saving = saving)
+                remind(minute)
+                val w = plan.decide(minute, level, bm.isCharging, worn, InspectorRuntime.busy, looking > 0, moving, Workouts.active, saving, windowAt < 0 || nowMin - windowAt >= plan.everyMin(saving) - 1)
                 apply(w)
                 if (w.heart == DailyPlan.Heart.WINDOW) {
+                    windowAt = nowMin
                     delay(plan.windowSec * 1000L)
                     // The screen may have been opened meanwhile; then the sensor stays on.
                     if (looking == 0) stopOptical()
@@ -196,7 +219,7 @@ object DailyEngine {
                 checkRise(minute)
                 TileUpdate.request(app)
                 val since = System.currentTimeMillis() - DailyPrefs.lastSync(app)
-                if (since > (if (bm.isCharging) 20 else 60) * 60_000L) withTimeoutOrNull(150_000) { runCatching { sync(app) } }
+                if (since > (if (bm.isCharging) 20 else if ((level ?: 100) < 30) 180 else 60) * 60_000L) withTimeoutOrNull(150_000) { runCatching { sync(app) } }
                 store().prune()
             } finally { if (lock.isHeld) lock.release() }
         }
@@ -300,10 +323,14 @@ object DailyEngine {
         val mid = midnight() / 60_000
         val m = HashMap(_ui.value.today.filterValues { it.min >= mid })
         for (r in rows) if (r.min >= mid) m.merge((r.min - mid).toInt(), r) { a, b -> a.merge(b) }
-        _ui.value = _ui.value.copy(today = m, steps = m.values.sumOf { it.steps }, rise = _ui.value.rise.takeIf { m.isNotEmpty() })
+        _ui.value = _ui.value.copy(today = m, steps = m.values.sumOf { it.steps }, workouts = _ui.value.workouts.takeIf { mid == day }.orEmpty(), rise = _ui.value.rise.takeIf { m.isNotEmpty() })
+        day = mid
     }
 
-    private fun restoreToday() { _ui.value = _ui.value.copy(today = emptyMap()); addToday(store().load(midnight()).flatMap { it.minutes }) }
+    private fun restoreToday() { _ui.value = _ui.value.copy(today = emptyMap(), workouts = emptyList()); val s = store().load(midnight()); addToday(s.flatMap { it.minutes }); addWorkouts(s.flatMap { it.events }) }
+
+    private fun addWorkouts(e: List<DayEvent>) { val mid = midnight(); val x = e.filter { it.type == Recorded.TYPE && it.utcMs >= mid }.mapNotNull { Recorded.of(it) }.map { intArrayOf(((it.startMs - mid) / 60_000).toInt(), ((it.endMs - mid) / 60_000).toInt() + 1) }
+        if (x.isNotEmpty()) _ui.value = _ui.value.copy(workouts = _ui.value.workouts + x) }
 
     private fun midnight() = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
 
@@ -312,7 +339,7 @@ object DailyEngine {
         val s = DailyPrefs.summary(app) ?: return
         if (!s.prompts || minute < 9 * 60 || minute >= 22 * 60) return
         val hr = DoubleArray(Daily.DAY) { _ui.value.today[it]?.hr ?: Double.NaN }; val st = IntArray(Daily.DAY) { _ui.value.today[it]?.steps ?: 0 }
-        val r = Daily.unexplainedRises(hr, st, s.wakingBand, BooleanArray(Daily.DAY), 0, Daily.DAY).lastOrNull { minute - (it.start + it.minutes) < 15 } ?: return
+        val r = Daily.unexplainedRises(hr, st, s.wakingBand, com.wearlab.watch.ui.afterWorkouts(_ui.value.workouts), 0, Daily.DAY).lastOrNull { minute - (it.start + it.minutes) < 15 } ?: return
         val day = "%tF".format(java.util.Locale.US, System.currentTimeMillis())
         if (r.start == askedStart || !DailyPrefs.promptAllowed(app, day)) return
         askedStart = r.start
@@ -321,12 +348,24 @@ object DailyEngine {
         DailyService.ask(app, r)
     }
 
+    /** Reminders the wearer switched on. Not during a workout, a focus period or a research recording, except medication. */
+    private fun remind(minute: Int) {
+        val r = DailyPrefs.summary(app)?.reminders ?: return
+        val day = "%tF".format(java.util.Locale.US, System.currentTimeMillis()); val quiet = Workouts.active || InspectorRuntime.busy || Focus.now(app) != null
+        for ((kind, at) in r.due(minute, DailyPrefs.given(app, day))) if (kind == "med" || !quiet) { DailyPrefs.give(app, day, kind + at); Notices.show(app, kind) }
+        if (sitAt > minute) sitAt = -999 // a new day
+        if (r.move && !quiet && worn && Reminders.sitting(minute, { m -> _ui.value.today[m]?.takeIf { it.worn }?.steps }, sitAt)) { sitAt = minute; Notices.show(app, "move") }
+    }
+
     // ------------------------------------------------------------------------------------------ alarm
 
     private fun alarm() = PendingIntent.getBroadcast(app, 7, Intent(app, DailyReceiver::class.java).setAction(ACTION_TICK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     private fun schedule() {
-        val am = app.getSystemService(AlarmManager::class.java); val at = SystemClock.elapsedRealtime() + EVERY_MS
+        val am = app.getSystemService(AlarmManager::class.java); val c = Calendar.getInstance(); val minute = c[Calendar.HOUR_OF_DAY] * 60 + c[Calendar.MINUTE]
+        // the next tick, or a reminder that comes before it
+        val wait = minOf(DailyPrefs.plan(app).tickMin(worn), DailyPrefs.summary(app)?.reminders?.next(minute) ?: 60)
+        val at = SystemClock.elapsedRealtime() + wait * 60_000L - if (wait < 5) c[Calendar.SECOND] * 1000L else 0L
         try { am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, alarm()) }
         catch (e: SecurityException) { am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, at, alarm()) }
     }

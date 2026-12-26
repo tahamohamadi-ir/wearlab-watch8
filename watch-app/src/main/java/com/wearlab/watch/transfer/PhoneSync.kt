@@ -130,7 +130,7 @@ class WatchListenerService : WearableListenerService() {
 
     override fun onDataChanged(events: DataEventBuffer) {
         for (e in events) if (e.type == DataEvent.TYPE_CHANGED && e.dataItem.uri.path == TransferProtocol.SUMMARY) {
-            DailyPrefs.setSummary(this, String(e.dataItem.data ?: continue))
+            DailyPrefs.setSummary(this, String(e.dataItem.data ?: continue)); com.wearlab.watch.daily.DailyEngine.replan()
             com.wearlab.watch.daily.TileUpdate.request(this)
         }
     }

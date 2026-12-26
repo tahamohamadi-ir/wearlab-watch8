@@ -56,4 +56,24 @@ class DailyStoreTest {
         assertEquals("fa", s.lang); assertEquals(listOf("A"), s.meds); assertEquals(50.5, s.band[0]!![0], 0.0); assertNull(s.band[1]); assertNull(s.band[23]); assertFalse(s.plan.night); assertTrue(s.plan.day)
         assertEquals(-20, s.sleepStart); assertNull(s.hrv); assertNull(s.sleepState)
     }
+
+    @Test fun theLaterChoiceOfTheMeasuringModeCounts() {
+        val p = com.wearlab.watch.daily.DailyPrefs
+        fun phone(mode: String, at: Long) = p.setSummary(c, """{"goal":8000,"plan":{"night":true,"day":true,"mode":"$mode","mode_at":$at},"remind":{"med":[480],"mood":[900],"move":true}}""")
+        assertEquals(DailyPlan.Mode.BALANCED, p.plan(c).mode)
+        phone("detail", 100); assertEquals(DailyPlan.Mode.DETAIL, p.plan(c).mode)
+        p.setMode(c, DailyPlan.Mode.SAVER, 200); assertEquals(DailyPlan.Mode.SAVER, p.plan(c).mode)
+        phone("detail", 300); assertEquals(DailyPlan.Mode.DETAIL, p.plan(c).mode)
+        val s = p.summary(c)!!; assertEquals(8000, s.goal); assertEquals(Reminders(listOf(480), listOf(900), true), s.reminders)
+        assertEquals(Reminders(), PhoneSummary(JSONObject("{}")).reminders) // a phone of an older version
+    }
+
+    @Test fun aReminderIsGivenOnceADay() {
+        val p = com.wearlab.watch.daily.DailyPrefs
+        p.give(c, "2026-12-26", "med480"); p.give(c, "2026-12-26", "mood900"); assertEquals(setOf("med480", "mood900"), p.given(c, "2026-12-26")); assertTrue(p.given(c, "2026-12-27").isEmpty())
+    }
+
+    @Test fun aFocusPeriodSurvivesARestartAndAWrongTapIsNotKept() {
+        val f = com.wearlab.watch.daily.Focus; assertNull(f.now(c)); val r = f.start(c, 25); assertEquals(r.endMs, f.now(c)!!.endMs); f.end(c, r.startMs + 20_000); assertNull(f.now(c))
+    }
 }

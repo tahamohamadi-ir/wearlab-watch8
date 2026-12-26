@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.sp
 import com.wearlab.common.Words
 import com.wearlab.common.daily.Daily
 import com.wearlab.common.daily.DayEvent
+import com.wearlab.common.daily.Recorded
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
@@ -46,11 +47,11 @@ fun DayNav(d: Data, last: Int, back: String? = null, onDay: (Int) -> Unit) { val
 
 /** When the watch last sent, its battery, and a way to ask for the rest now. Each failure says what to do. */
 @Composable
-fun WatchLine(d: Data, p: PullUi, nowMs: Long, onAsk: () -> Unit) { val w = LocalWords.current
+fun WatchLine(d: Data, p: PullUi, nowMs: Long, onBattery: () -> Unit = {}, onAsk: () -> Unit) { val w = LocalWords.current
     fun at(ms: Long): String { val c = java.util.Calendar.getInstance().apply { timeInMillis = ms }; val t = w.clock(c[java.util.Calendar.HOUR_OF_DAY] * 60 + c[java.util.Calendar.MINUTE]); return if (ms >= d.dayStart[d.today]) t else w.short(ms) + w("، ", ", ") + t }
     val busy = p.state == Pull.ASKING || p.state == Pull.SENDING
     Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 10.dp)) {
+        Column(Modifier.weight(1f).clickable(d.battery != null, w("باتری ساعت", "Watch battery"), Role.Button, onBattery).padding(end = 10.dp)) {
             Text(d.lastImport?.let { w("آخرین ارسال ساعت: ${at(it)}", "Watch last sent: ${at(it)}") } ?: w("ساعت هنوز چیزی نفرستاده", "Nothing from the watch yet"), fontSize = 15.sp)
             val note = when (p.state) {
                 Pull.ASKING -> w("در حال پیدا کردن ساعت", "Looking for the watch")
@@ -72,7 +73,18 @@ class Draft(val type: String, val kind: String, val old: Entry?)
 private fun kindWord(w: Words, k: String) = when (k) { "med" -> w("دارو", "Medication"); "caffeine" -> w("قهوه یا چای", "Coffee or tea"); else -> w("یادداشت", "Note") }
 
 /** Short name for the ribbon. */
-fun markWord(w: Words, e: Entry) = when (e.j.optString("kind")) { "med" -> w("دارو", "Med"); "caffeine" -> w("قهوه", "Coffee"); else -> w("نشانه", "Note") }
+fun markWord(w: Words, e: Entry) = if (e.e.type == "breath") w("تنفس", "Breath") else when (e.j.optString("kind")) { "med" -> w("دارو", "Med"); "caffeine" -> w("قهوه", "Coffee"); else -> w("نشانه", "Note") }
+
+fun sportName(w: Words, k: String) = when (k) { "walk" -> w("پیاده‌روی", "Walk"); "run" -> w("دویدن", "Run"); "bike" -> w("دوچرخه", "Cycling"); "strength" -> w("قدرتی", "Strength"); else -> w("ورزش دیگر", "Other workout") }
+
+/** Started on the watch and measured there: it can be deleted, not rewritten. */
+private val MEASURED = setOf(Recorded.TYPE, "focus", "breath")
+private fun measured(w: Words, e: Entry): Pair<String, String> = when (e.e.type) {
+    Recorded.TYPE -> Recorded.of(e.e)!!.let { r -> sportName(w, r.kind) to listOfNotNull(w.dur((r.activeSec + 30) / 60), r.meters?.let { distance(w, it) }).joinToString(w("، ", ", ")) }
+    "focus" -> w("زمان تمرکز", "Focus time") to w.dur(e.j.optInt("minutes"))
+    else -> w("تنفس آرام", "Slow breathing") to if (e.j.has("hr_from") && e.j.has("hr_to")) w("ضربان پیش ${w.num(e.j.getInt("hr_from"))}، پس ${w.num(e.j.getInt("hr_to"))}", "heart rate before ${e.j.getInt("hr_from")}, after ${e.j.getInt("hr_to")}") else w("دو دقیقه", "two minutes")
+}
+fun distance(w: Words, m: Double) = if (m < 1000) w("${w.num(m)} متر", "${w.num(m)} m") else w("${w.num(m / 1000, 2)} کیلومتر", "${w.num(m / 1000, 2)} km")
 
 /** Everything entered for the shown day. Tapping a line corrects or deletes it. */
 @OptIn(ExperimentalLayoutApi::class)
@@ -86,6 +98,7 @@ fun EntryList(d: Data, open: (Draft) -> Unit) { val w = LocalWords.current
     for (e in d.ofDay) {
         val j = e.j; val time = w.clock(if (e.e.type == "tag") j.getInt("start") else e.minute)
         val (title, sub) = when (e.e.type) {
+            in MEASURED -> measured(w, e)
             "mood" -> w("حال", "Mood check") to listOf("focus" to w("تمرکز", "Focus"), "stress" to w("فشار", "Stress"), "mood" to w("حال", "Mood")).filter { j.has(it.first) }.joinToString(w("، ", ", ")) { "${it.second} ${w.num(j.getDouble(it.first).roundToInt())}" }
             "tag" -> tagWord(w, j.getString("tag")) to w("جواب شما به بالا رفتن ضربان", "your answer to the rise in heart rate")
             else -> { val kind = j.optString("kind"); val text = j.optString("text"); (j.optString("name").ifBlank { null } ?: kindWord(w, kind)) to text.ifBlank { if (kind == "note") w("خالی؛ برای نوشتن بزنید", "empty; tap to write") else "" } }
@@ -98,6 +111,10 @@ fun EntryList(d: Data, open: (Draft) -> Unit) { val w = LocalWords.current
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EntryForm(d: Data, x: Draft, nowMin: Int, cursor: Int, onSave: (JSONObject, Int) -> Unit, onDelete: () -> Unit, onCancel: () -> Unit) { val w = LocalWords.current; val k = LocalInk.current; val old = x.old
+    if (old != null && x.type in MEASURED) { val (t, sub) = measured(w, old); var sure by remember { mutableStateOf(false) }
+        Column(Modifier.padding(22.dp)) { Text(t, Modifier.semantics { heading() }, fontSize = 20.sp, fontWeight = FontWeight.Bold); Muted(w.clock(old.minute) + w("، ", ", ") + sub); Muted(w("روی ساعت اندازه‌گیری شده است؛ می‌توانید حذفش کنید، نه اصلاح.", "Measured on the watch; it can be deleted, not changed."), Modifier.padding(top = 8.dp), 14)
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), Arrangement.SpaceBetween) { TextButton({ if (sure) onDelete() else sure = true }) { Text(if (sure) w("مطمئنم، حذف کن", "Yes, delete it") else w("حذف", "Delete"), color = k.out) }; TextButton(onCancel) { Text(w("بستن", "Close"), color = k.ink) } } }
+        return }
     val first = old?.minute ?: if (d.past) cursor else nowMin
     var hh by remember { mutableStateOf(w.two(first / 60)) }; var mm by remember { mutableStateOf(w.two(first % 60)) }
     val min = minuteOf(hh, mm); val future = min != null && !d.past && min > nowMin
@@ -120,11 +137,7 @@ fun EntryForm(d: Data, x: Draft, nowMin: Int, cursor: Int, onSave: (JSONObject, 
             }
         }
         if (x.type != "tag") { Text(w("ساعت", "Time"), Modifier.padding(top = 14.dp, bottom = 6.dp), fontWeight = FontWeight.Medium); 
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Row(verticalAlignment = Alignment.CenterVertically) {
-                @Composable fun field(v: String, label: String, set: (String) -> Unit) = OutlinedTextField(v, { q -> set(q.filter { it.isDigit() }.takeLast(2).map { w.num(it.digitToInt()) }.joinToString("")) }, Modifier.width(84.dp).semantics { contentDescription = label },
-                    textStyle = LocalTextStyle.current.copy(fontSize = 24.sp, textAlign = TextAlign.Center), singleLine = true, isError = min == null || future, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
-                field(hh, w("ساعت", "Hour")) { hh = it }; Text(":", Modifier.padding(horizontal = 8.dp), fontSize = 24.sp); field(mm, w("دقیقه", "Minute")) { mm = it }
-            } }
+            TimeFields(hh, mm, min == null || future, { hh = it }) { mm = it }
             if (old == null && !d.past) FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for ((ago, t) in listOf(0 to w("همین الان", "Now"), 15 to w("۱۵ دقیقه قبل", "15 min ago"), 60 to w("یک ساعت قبل", "1 h ago"))) if (ago <= nowMin) Chip(t, min == nowMin - ago) { hh = w.two((nowMin - ago) / 60); mm = w.two((nowMin - ago) % 60) } }
         }
         if (min == null) Text(w("ساعت را از ۰۰:۰۰ تا ۲۳:۵۹ بنویسید.", "Enter a time from 00:00 to 23:59."), color = k.out, fontSize = 14.sp)
@@ -140,6 +153,27 @@ fun EntryForm(d: Data, x: Draft, nowMin: Int, cursor: Int, onSave: (JSONObject, 
             TextButton(onCancel) { Text(w("بستن", "Close"), color = k.ink) }
         }
     }
+}
+
+/** Hour and minute as two number fields, always left to right. */
+@Composable
+private fun TimeFields(hh: String, mm: String, bad: Boolean, setH: (String) -> Unit, setM: (String) -> Unit) { val w = LocalWords.current
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Row(verticalAlignment = Alignment.CenterVertically) {
+        @Composable fun field(v: String, label: String, set: (String) -> Unit) = OutlinedTextField(v, { q -> set(q.filter { it.isDigit() }.takeLast(2).map { w.num(it.digitToInt()) }.joinToString("")) }, Modifier.width(84.dp).semantics { contentDescription = label },
+            textStyle = LocalTextStyle.current.copy(fontSize = 24.sp, textAlign = TextAlign.Center), singleLine = true, isError = bad, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+        field(hh, w("ساعت", "Hour"), setH); Text(":", Modifier.padding(horizontal = 8.dp), fontSize = 24.sp); field(mm, w("دقیقه", "Minute"), setM)
+    } } }
+
+/** Up to four times of day; tapping one removes it. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Times(title: String, sub: String, now: List<Int>, onChange: (List<Int>) -> Unit) { val w = LocalWords.current; var add by remember { mutableStateOf(false) }
+    Column { Rule(); Text(title, Modifier.padding(top = 12.dp)); Muted(sub, size = 14)
+        FlowRow(Modifier.padding(vertical = 10.dp), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) { for (m in now) Box(Modifier.semantics { contentDescription = w("حذف یادآور ${w.clock(m)}", "Remove reminder ${w.clock(m)}") }) { Chip(w.clock(m) + "  ×", true) { onChange(now - m) } }
+            if (now.size < 4) Chip(w("+ ساعت تازه", "+ Add a time"), false) { add = true } } }
+    if (add) { var h by remember { mutableStateOf(w.two(8)) }; var m by remember { mutableStateOf(w.two(0)) }; val v = minuteOf(h, m)
+        AlertDialog({ add = false }, { TextButton({ add = false; onChange((now + v!!).distinct().sorted()) }, enabled = v != null) { Text(w("اضافه کن", "Add")) } }, dismissButton = { TextButton({ add = false }) { Text(w("بستن", "Close")) } },
+            title = { Text(title, fontWeight = FontWeight.Bold, fontSize = 20.sp) }, text = { TimeFields(h, m, v == null, { h = it }) { m = it } }) }
 }
 
 /** Digits of either script; null while it is not a time of day. */

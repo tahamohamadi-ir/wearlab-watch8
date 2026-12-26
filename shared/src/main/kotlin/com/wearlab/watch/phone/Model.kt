@@ -16,6 +16,12 @@ data class Settings(
     val lang: String = "auto", val theme: String = "auto", val night: Boolean = true, val day: Boolean = true, val prompts: Boolean = true,
     /** Highest heart rate for zones and load. 0 = not set: 190 is used and the screen says so. */
     val hrMax: Int = 0, val demo: Boolean = false,
+    /** Measuring mode of the watch and when it was chosen; the later choice, here or on the watch, counts. */
+    val mode: String = DailyPlan.Mode.BALANCED.key, val modeAt: Long = 0,
+    /** Steps a day, 0 = no goal. */
+    val goal: Int = 0,
+    /** Reminders on the watch: minutes of the day for medication, mood checks a day, and after an hour of sitting. */
+    val medAt: List<Int> = emptyList(), val moodAsk: Int = 0, val move: Boolean = false,
 ) { fun words() = Words(if (lang == "auto") Locale.getDefault().language == "fa" else lang == "fa") }
 
 class Night(val restless: List<IntArray>, val hrShare: Double, val hrvSegments: Int, val hrvPossible: Int)
@@ -29,6 +35,8 @@ class Data(
     val lastImport: Long?, val battery: Pair<Long, Int>?, val demo: Boolean, private val hrMax: Int, val past: Boolean = false,
     /** Opened from a file on the PC: nothing can be entered or corrected there. */
     val viewer: Boolean = false,
+    /** The measuring mode last chosen on the watch itself, and when. */
+    val watchMode: Pair<Long, String>? = null,
 ) {
     val n get() = r.n
     val today get() = r.today
@@ -49,7 +57,7 @@ class Data(
     private val views = java.util.Collections.synchronizedMap(object : LinkedHashMap<Int, Data>(16, .75f, true) { override fun removeEldestEntry(e: Map.Entry<Int, Data>) = size > 6 })
     fun cached(d: Int): Data? = if (d == today) this else views[d]
     /** Day [d] as it looked at its end: only earlier days count for the own range. */
-    fun asOf(d: Int): Data = cached(d) ?: Data(DailyReport(r.t.take(d + 1), Daily.DAY, emptyMap(), Model.hrMaxOr190(hrMax)), dayStart.copyOf(d + 2), mood.mapValues { it.value.subList(0, d + 1) }, entries, totals, lastImport, battery, demo, hrMax, true, viewer).also { views[d] = it }
+    fun asOf(d: Int): Data = cached(d) ?: Data(DailyReport(r.t.take(d + 1), Daily.DAY, emptyMap(), Model.hrMaxOr190(hrMax), Model.recorded(entries.filter { it.day <= d })), dayStart.copyOf(d + 2), mood.mapValues { it.value.subList(0, d + 1) }, entries, totals, lastImport, battery, demo, hrMax, true, viewer, watchMode).also { views[d] = it }
 
     /** Days with a night, i.e. how far the own range has been learned. */
     val nights = r.nightHr.dropLast(1).takeLast(Daily.RANGE_DAYS).count { it != null }
@@ -149,29 +157,43 @@ object Model {
         val n = (seg.minutes.last().min / Daily.DAY).toInt() + 1; val t = DayTable(n); val ds = dayStarts(nowMs, n)
         for (r in seg.minutes) t.set(r.min.toInt(), r)
         for ((b, g) in seg.beats.groupBy { (it.start / BUCKET).toInt() }) Daily.rmssd(g.map { it.ibi })?.let { t.hrv5[b] = it }
-        return build(t, ds, (seg.minutes.last().min % Daily.DAY).toInt() + 1, seg.events + (0 until n).flatMap { d -> listOf(480 + d * 7 % 25 to "med", 570 + d * 13 % 50 to "caffeine").map { (m, x) -> DayEvent((d * 1440L + m) * 60_000, DayEvent.LOG, """{"kind":"$x"}""") } }, { (it / 60_000).toInt() }, hrMax, mapOf(String.format(Locale.US, "%tF", ds[n - 1]) to mapOf("calories" to 2140.0)), nowMs, null, true, false, viewer)
+        // the sample was made without a battery: charged each evening from 20:00, then an even fall
+        if (t.battery.all { it < 0 }) for (r in seg.minutes) { val m = Math.floorMod(r.min.toInt() - 1200, Daily.DAY); t.battery[r.min.toInt()] = if (m < 75) 38 + m * 62 / 75 else 100 - (m - 75) * 62 / 1365 }
+        return build(t, ds, (seg.minutes.last().min % Daily.DAY).toInt() + 1, seg.events + (0 until n).flatMap { d -> listOf(480 + d * 7 % 25 to "med", 570 + d * 13 % 50 to "caffeine").map { (m, x) -> DayEvent((d * 1440L + m) * 60_000, DayEvent.LOG, """{"kind":"$x"}""") } } + demoRun(t), { (it / 60_000).toInt() }, hrMax, mapOf(String.format(Locale.US, "%tF", ds[n - 1]) to mapOf("calories" to 2140.0)), nowMs, null, true, false, viewer)
     }
+
+    /** What the wearer entered or started; other events describe the recording itself. */
+    private val SHOWN = setOf("mood", "tag", DayEvent.LOG, Recorded.TYPE, "focus", "breath")
+    fun recorded(e: List<Entry>): List<Pair<Int, Recorded>> = e.filter { it.e.type == Recorded.TYPE }.mapNotNull { x -> Recorded.of(x.e)?.let { x.i to it } }
+
+    /** The run of the last sample day as if it had been started on the watch, with an invented route. */
+    private fun demoRun(t: DayTable): List<DayEvent> { val b = Daily.bouts(t.steps, (t.n - 1) * Daily.DAY, t.n * Daily.DAY).lastOrNull { it.run } ?: return emptyList(); val s = ((t.n - 1L) * Daily.DAY + b.start) * 60_000; val sec = (b.end - b.start) * 60
+        val hr = (b.start until b.end).map { t.hr[(t.n - 1) * Daily.DAY + it] }.filter { !it.isNaN() }
+        val r = (0..sec step 10).map { q -> val a = q * 2 * Math.PI / sec; Fix(q, 35.7480 + .0062 * Math.sin(a) + .0011 * Math.sin(3 * a), 51.3760 + .0085 * Math.cos(a) + .0014 * Math.sin(2 * a)) }
+        return listOf(Recorded(s, s + sec * 1000L, "run", sec, r.zipWithNext { x, y -> Recorded.metres(x, y) }.sum(), sec / 60 * 9.0, hr.average().takeIf { hr.isNotEmpty() }, hr.maxOrNull(), r).event()) }
 
     fun hrMaxOr190(v: Int) = if (v > 0) v.toDouble() else 190.0
 
     private fun build(t: DayTable, ds: LongArray, now: Int, ev: List<DayEvent>, index: (Long) -> Int, hrMax: Int, totals: Map<String, Map<String, Double>>, last: Long?, battery: Pair<Long, Int>?, demo: Boolean, past: Boolean, viewer: Boolean): Data {
         val n = t.n; val sum = HashMap<String, Array<ArrayList<Double>>>(); val entries = ArrayList<Entry>()
         for (e in DayEvent.live(ev)) {
-            if (e.type != "mood" && e.type != "tag" && e.type != DayEvent.LOG) continue
+            if (e.type !in SHOWN) continue
             val i = index(e.utcMs); if (i < 0) continue
             val j = runCatching { JSONObject(e.json) }.getOrNull() ?: continue
-            if (e.type == "tag" && !(j.has("start") && j.has("tag"))) continue
+            if (e.type == "tag" && !(j.has("start") && j.has("tag")) || e.type == Recorded.TYPE && Recorded.of(e) == null) continue
             entries += Entry(e, i, j)
             if (e.type == "mood") for (k in j.keys()) sum.getOrPut(k) { Array(n) { ArrayList() } }[i / Daily.DAY].add(j.getDouble(k))
         }
         val mood = sum.mapValues { (_, v) -> v.map { x -> if (x.isEmpty()) null else x.average() } }
-        return Data(DailyReport(t, now.coerceIn(0, Daily.DAY), mood, hrMaxOr190(hrMax)), ds, mood, entries, totals, last, battery, demo, hrMax, past, viewer)
+        return Data(DailyReport(t, now.coerceIn(0, Daily.DAY), mood, hrMaxOr190(hrMax), recorded(entries)), ds, mood, entries, totals, last, battery, demo, hrMax, past, viewer,
+            ev.filter { it.type == "setting" }.maxByOrNull { it.utcMs }?.let { e -> runCatching { e.utcMs to JSONObject(e.json).getString("mode") }.getOrNull() })
     }
 
     /** Language, plan, own range and last night for the glance, tile and questions on the watch. */
     fun summary(d: Data, s: Settings): JSONObject = JSONObject().apply {
         val r = d.r; val t = d.today
-        put("lang", if (s.words().fa) "fa" else "en"); put("prompts", s.prompts); put("meds", JSONArray(d.meds.take(2))); put("plan", JSONObject().put("night", s.night).put("day", s.day))
+        put("lang", if (s.words().fa) "fa" else "en"); put("prompts", s.prompts); put("meds", JSONArray(d.meds.take(2))); put("plan", JSONObject().put("night", s.night).put("day", s.day).put("mode", s.mode).put("mode_at", s.modeAt))
+        put("goal", s.goal); put("remind", JSONObject().put("med", JSONArray(s.medAt)).put("mood", JSONArray(Reminders.moodTimes(s.moodAsk))).put("move", s.move))
         // the watch does not know when its wearer sleeps: in these hours it must not call a value a rise
         put("sleeping_hours", JSONArray(r.sleepingHours.sorted()))
         put("band", JSONArray(r.band.map { b -> if (b == null) JSONObject.NULL else JSONArray(listOf(Math.round(b[0] * 10) / 10.0, Math.round(b[1] * 10) / 10.0)) }))

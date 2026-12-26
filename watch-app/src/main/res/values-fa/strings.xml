@@ -1,4 +1,5 @@
 <resources>
     <string name="tile_label">امروز</string>
     <string name="complication_label">ضربان و محدوده‌ی شما</string>
+    <string name="steps_label">قدم امروز</string>
 </resources>

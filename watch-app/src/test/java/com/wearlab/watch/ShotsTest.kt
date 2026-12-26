@@ -6,7 +6,9 @@ import com.github.takahirom.roborazzi.captureRoboImage
 import com.wearlab.common.Words
 import com.wearlab.common.daily.*
 import com.wearlab.watch.daily.DailyUi
+import com.wearlab.watch.daily.Phase
 import com.wearlab.watch.daily.PhoneSummary
+import com.wearlab.watch.daily.WorkoutUi
 import com.wearlab.watch.ui.*
 import org.json.JSONObject
 import org.junit.Rule
@@ -40,11 +42,23 @@ class ShotsTest(private val face: String, private val lang: String) {
                 "log" -> QuickLog(w, emptyList(), { _, _ -> DayEvent(0, "log", "{}") }, {}, {})
                 "log_meds" -> QuickLog(w, listOf("Ritalin 10", "Vitamin D"), { _, _ -> DayEvent(0, "log", "{}") }, {}, {})
                 "night" -> Night(w, s)
+                "goal" -> Glance(w, u.copy(steps = 5230, battery = 63), PhoneSummary(JSONObject("""{"band":$band,"goal":8000}""")), now, ms, "d", {}, {})
+                "busy" -> Glance(w, u.copy(battery = 14), s, now, ms, "d", {}, {}, if (w.fa) "دویدن  ۱۲:۰۵" else "Run  12:05")
+                "run" -> WorkoutFace(w, WorkoutUi(Phase.ON, "run", ms, 1_925_000, ms, 148, 5230.0, 310.0, true), ms, {}, {}, {}, {})
+                "run_paused" -> WorkoutFace(w, WorkoutUi(Phase.PAUSED, "strength", ms, 4_925_000, ms, 118, null, 310.0), ms, {}, {}, {}, {})
+                "run_done" -> WorkoutFace(w, WorkoutUi(Phase.DONE, "run", result = Recorded(0, 1_900_000, "run", 1900, 5230.0, 310.0, 148.0, 171.0, emptyList())), ms, {}, {}, {}, {})
+                "run_failed" -> WorkoutFace(w, WorkoutUi(Phase.FAILED, other = true), ms, {}, {}, {}, {})
+                "focus" -> FocusFace(w, null, 60, null, {}, {})
+                "focus_on" -> FocusFace(w, 1112, 1500, null, {}, {})
+                "breathe" -> BreatheFace(w, false, true, 0f, 0, null, null, false) {}
+                "breathe_on" -> BreatheFace(w, true, true, .7f, 80, 78, null, false) {}
+                "breathe_done" -> BreatheFace(w, false, true, 0f, 0, 78, 71, true) {}
+                "battery" -> BatteryFace(w, u.copy(rate = 2.4, saving = true), 46, DailyPlan()) {}
                 "night_none" -> Night(w, null)
             }
         }
         rule.onRoot().captureRoboImage("build/shots/$face-$lang.png")
     }
 
-    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun all() = listOf("glance", "glance_new", "glance_off", "mood", "ask", "log", "log_meds", "night", "night_none").flatMap { f -> listOf("fa", "en").map { arrayOf(f, it) } } }
+    companion object { @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}") fun all() = listOf("glance", "glance_new", "glance_off", "mood", "ask", "log", "log_meds", "night", "night_none", "goal", "busy", "run", "run_paused", "run_done", "run_failed", "focus", "focus_on", "breathe", "breathe_on", "breathe_done", "battery").flatMap { f -> listOf("fa", "en").map { arrayOf(f, it) } } }
 }
